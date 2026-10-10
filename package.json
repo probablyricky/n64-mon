@@ -1,0 +1,13 @@
+{
+  "name": "n64-mon",
+  "version": "1.0.0",
+  "description": "MON64 — a low-poly N64-style creature-collecting RPG for the browser",
+  "main": "main.js",
+  "scripts": {
+    "test": "node test-data.mjs"
+  },
+  "keywords": [],
+  "author": "rickyrios",
+  "license": "ISC",
+  "type": "module"
+}

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>MON64 — a pocket adventure</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; background:#000; overflow:hidden;
+    font-family:'Press Start 2P', monospace; }
+  #wrap { position:relative; width:100vw; height:100vh; }
+  canvas#game { position:absolute; inset:0; width:100%; height:100%;
+    image-rendering:pixelated; image-rendering:crisp-edges; }
+
+  .overlay { position:absolute; inset:0; pointer-events:none; }
+  .box { background:#f8f8f8; border:4px solid #303030;
+    box-shadow: inset 0 0 0 2px #909090, 4px 4px 0 rgba(0,0,0,.35);
+    border-radius:4px; color:#282828; }
+
+  /* ---- HUD ---- */
+  #hud { display:none; }
+  .chip { position:absolute; top:10px; padding:8px 10px; font-size:10px; }
+  #hudLead { left:10px; }
+  #hudBadges { right:10px; }
+  #hint { position:absolute; bottom:10px; left:50%; transform:translateX(-50%);
+    font-size:9px; color:#fff; text-shadow:2px 2px 0 #000; opacity:.85; }
+
+  /* ---- dialogue ---- */
+  #dlg { position:absolute; left:3%; bottom:3%; width:94%; min-height:70px;
+    padding:14px 16px; font-size:11px; line-height:1.8; display:none;
+    pointer-events:auto; white-space:pre-line; }
+  #dlg .who { position:absolute; top:-22px; left:10px; background:#f8f8f8;
+    border:4px solid #303030; border-bottom:none; padding:4px 10px;
+    font-size:9px; border-radius:4px 4px 0 0; }
+  #dlg .next { position:absolute; right:12px; bottom:6px; font-size:10px;
+    animation:blink 1s steps(2) infinite; }
+  #dlgChoice { position:absolute; right:4%; bottom:12%; width:220px; padding:8px;
+    display:none; pointer-events:auto; }
+  #dlgChoice .opt { font-size:10px; padding:6px 4px 6px 18px; position:relative; }
+  #dlgChoice .opt.sel::before { content:'▶'; position:absolute; left:0; top:6px; }
+
+  /* ---- battle UI ---- */
+  #battleUI { display:none; }
+  #msg { position:absolute; left:3%; bottom:3%; width:56%; min-height:64px;
+    padding:14px; font-size:10px; line-height:1.8; white-space:pre-line; }
+  #menu { position:absolute; right:3%; bottom:3%; width:34%; padding:10px 12px;
+    pointer-events:auto; }
+  #menu .opt { font-size:10px; padding:6px 4px 6px 20px; cursor:pointer; position:relative; }
+  #menu .opt.sel::before { content:'▶'; position:absolute; left:0; top:6px; }
+  .hpbox { position:absolute; width:34%; padding:8px 10px; font-size:9px; }
+  #hpEnemy { left:4%; top:5%; }
+  #hpPlayer { right:4%; top:36%; }
+  .hpname { display:flex; justify-content:space-between; margin-bottom:6px; }
+  .hpbar { height:8px; background:#404040; border:2px solid #282828; }
+  .hpbar > div { height:100%; background:#38b838; transition:width .35s; }
+  .hpbar > div.low { background:#f8b830; }
+  .hpbar > div.crit { background:#f04030; }
+  #xpbar { height:5px; background:#404040; border:1px solid #282828; margin-top:4px; }
+  #xpbar > div { height:100%; background:#38b8f8; transition:width .3s; }
+
+  /* ---- full-screen menus (party, dex, pause) ---- */
+  .screen { position:absolute; inset:0; background:rgba(0,0,0,.55);
+    display:none; pointer-events:auto; }
+  .panel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:80%; max-height:80%; padding:18px; overflow:hidden; }
+  .panel h2 { font-size:12px; margin-bottom:12px; color:#484848; }
+  .prow { display:flex; justify-content:space-between; align-items:center;
+    padding:8px 10px; font-size:10px; border:2px solid transparent; }
+  .prow.sel { border-color:#303030; background:#e8e8e8; }
+  .prow .mini { width:70px; height:6px; background:#404040; border:1px solid #282828; }
+  .prow .mini > div { height:100%; background:#38b838; }
+  .prow .fnt { color:#a0a0a0; }
+  #dexList { font-size:9px; line-height:2; column-count:4; column-gap:18px; }
+  #dexList .c { color:#282828; } #dexList .u { color:#b0b0b0; }
+  #dexInfo { margin-top:10px; font-size:9px; line-height:1.7; color:#484848;
+    border-top:2px solid #b0b0b0; padding-top:8px; min-height:42px; }
+  .menuCol .opt { font-size:11px; padding:9px 4px 9px 24px; position:relative; }
+  .menuCol .opt.sel::before { content:'▶'; position:absolute; left:2px; top:9px; }
+
+  /* ---- title ---- */
+  #title { display:none; flex-direction:column; align-items:center; justify-content:center; }
+  #title h1 { color:#f8d838; font-size:44px; letter-spacing:4px;
+    text-shadow:4px 4px 0 #3858c8, 8px 8px 0 rgba(0,0,0,.6); margin-bottom:10px; }
+  #title .sub { color:#c8c8c8; font-size:9px; margin-bottom:42px; }
+  #titleMenu { pointer-events:auto; }
+  #titleMenu .opt { color:#888; font-size:13px; padding:10px 0 10px 30px; position:relative; }
+  #titleMenu .opt.sel { color:#fff; }
+  #titleMenu .opt.sel::before { content:'▶'; position:absolute; left:0; top:10px; color:#f8d838; }
+  #titleVer { position:absolute; bottom:14px; right:16px; color:#585858; font-size:8px; }
+
+  /* ---- transitions ---- */
+  #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; }
+  #fade { position:absolute; inset:0; background:#000; opacity:0; transition:opacity .5s; pointer-events:none; }
+  #bigText { position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    flex-direction:column; background:#000; }
+  #bigText div { color:#fff; font-size:14px; line-height:2.4; text-align:center; }
+  @keyframes blink { 50% { opacity:0; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div class="overlay" id="hud">
+    <div class="box chip" id="hudLead">—</div>
+    <div class="box chip" id="hudBadges">BADGES: 0</div>
+    <div id="hint">WASD move · Z talk · ENTER menu · M mute</div>
+  </div>
+
+  <div class="overlay" id="battleUI">
+    <div class="box hpbox" id="hpEnemy">
+      <div class="hpname"><span id="eName">???</span><span id="eLv">Lv?</span></div>
+      <div class="hpbar"><div id="eHp" style="width:100%"></div></div>
+    </div>
+    <div class="box hpbox" id="hpPlayer">
+      <div class="hpname"><span id="pName">CHOMPY</span><span id="pLv">Lv5</span></div>
+      <div class="hpbar"><div id="pHp" style="width:100%"></div></div>
+      <div id="xpbar"><div id="pXp" style="width:0%"></div></div>
+    </div>
+    <div class="box" id="msg"></div>
+    <div class="box" id="menu"></div>
+  </div>
+
+  <div class="box" id="dlg"><span class="who" id="dlgWho"></span><span id="dlgText"></span><span class="next">▼</span></div>
+  <div class="box" id="dlgChoice"></div>
+
+  <div class="screen" id="partyScr"><div class="box panel">
+    <h2>PARTY — ENTER: select · X/ESC: back</h2><div id="partyList"></div>
+  </div></div>
+
+  <div class="screen" id="dexScr"><div class="box panel">
+    <h2>MONDEX</h2><div id="dexList"></div><div id="dexInfo">Select an entry.</div>
+  </div></div>
+
+  <div class="screen" id="pauseScr"><div class="box panel" style="width:280px">
+    <div class="menuCol" id="pauseMenu"></div>
+  </div></div>
+
+  <div class="overlay" id="title">
+    <h1>MON64</h1>
+    <div class="sub">A POCKET ADVENTURE · NOT LICENSED BY ANYONE</div>
+    <div id="titleMenu"></div>
+    <div id="titleVer">VER 1.0 · 150 MON</div>
+  </div>
+
+  <div class="overlay" id="bigText"><div id="bigTextInner"></div></div>
+  <div id="flash"></div>
+  <div id="fade"></div>
+</div>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
