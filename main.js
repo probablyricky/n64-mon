@@ -868,7 +868,7 @@ function drawMinimap() {
     g.fillStyle = col; g.fillRect(mx(x1), mz(z1), mx(x2) - mx(x1), mz(z2) - mz(z1));
   }
   // gyms/stadium/secret grove markers
-  for (const [x, z, col] of [[-42, 22, '#e05050'], [40, 21, '#e05050'], [0, -22, '#e05050'], [0, -68, '#f0d040']]) {
+  for (const [x, z, col] of [[-42, 22, '#e05050'], [40, 21, '#e05050'], [10, -23.5, '#e05050'], [0, -68, '#f0d040']]) {
     g.fillStyle = col; g.fillRect(mx(x) - 2, mz(z) - 2, 4, 4);
   }
   // border grid lines give it a chunky map feel
