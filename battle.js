@@ -125,6 +125,22 @@ function buildBattleEnv(scene, key) {
       }
     }
     envMesh(scene, new THREE.BoxGeometry(13.5, 2.6, 1.2), lam(0x9a8068), 0, 1.3, -9.2);
+    for (let i = 0; i < 28; i++) {
+      envMesh(scene, new THREE.BoxGeometry(0.18, 0.18, 0.18), lam([0xf0d040, 0x3858c8, 0xe05050, 0xf0f0f0, 0x68c868][i % 5]), -6.2 + i * 0.46, 2.78 + (i % 2) * 0.16, -8.55);
+    }
+    const scoreTex = makeTex(128, (g, sz) => {
+      g.fillStyle = '#101828'; g.fillRect(0, 0, sz, sz);
+      g.fillStyle = '#f0d040'; g.fillRect(6, 6, sz - 12, sz - 12);
+      g.fillStyle = '#182848'; g.fillRect(12, 12, sz - 24, sz - 24);
+      g.fillStyle = '#f4f0dc'; g.font = 'bold 24px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('MON64', sz / 2, sz / 2 - 6);
+      g.fillStyle = '#68c8f0'; g.font = 'bold 13px monospace'; g.fillText('CHAMPION CUP', sz / 2, sz / 2 + 22);
+    });
+    envMesh(scene, new THREE.PlaneGeometry(3.6, 1.9), new THREE.MeshBasicMaterial({ map: scoreTex }), 0, 3.55, -8.53);
+    for (const x of [-6.7, 6.7]) {
+      envMesh(scene, new THREE.CylinderGeometry(0.09, 0.12, 2.2, 5), lam(0x585858), x, 3.2, -8.3);
+      envMesh(scene, new THREE.BoxGeometry(0.85, 0.38, 0.18), lam(0xf0f0c8, { emissive: 0xf0e8a0, emissiveIntensity: 0.45 }), x, 4.35, -8.3);
+    }
     for (const x of [-5.5, 5.5]) {
       envMesh(scene, new THREE.CylinderGeometry(0.13, 0.16, 2.3, 6), lam(0x483828), x, 1.15, -6.6);
       const fl = envMesh(scene, new THREE.ConeGeometry(0.3, 0.72, 5), lam(0xf88828, { emissive: 0xf86818, emissiveIntensity: 0.4 }), x, 2.65, -6.6);
@@ -432,7 +448,7 @@ export class Battle {
   floatAt(text, obj, cls = '') {
     const pos = new THREE.Vector3();
     obj.getWorldPosition(pos);
-    pos.y += 1.7;
+    pos.y += 0.95;
     pos.project(this.cam);
     floatText(text, pos.x * 0.5 + 0.5, -pos.y * 0.5 + 0.5, cls);
   }
