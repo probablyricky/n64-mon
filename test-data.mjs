@@ -65,6 +65,9 @@ const fm = makeMon(2, 20);
 fm.fury = true;
 ok(monBattleStats(fm).atk > monStats(fm).atk, 'fury boosts attack');
 ok(monBattleStats(fm).def < monStats(fm).def, 'fury lowers defense');
+const lowDefMon = makeMon(15, 1);
+lowDefMon.fury = true;
+ok(monBattleStats(lowDefMon).def < monStats(lowDefMon).def, 'fury lowers low defense');
 
 // simulate a battle exchange to sanity check damage range
 function dmg(atk, def, mult) { return Math.max(1, Math.round(atk * mult * (30 / (30 + def)) * 1)); }
