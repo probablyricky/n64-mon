@@ -33,6 +33,12 @@ const BG_TEX = {
   glitch: groundTex('#380838', ['#501050', '#281028', '#682068', '#18c858'], 7),
 };
 
+
+function disposeObjectMesh(mesh) {
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+}
+
 function envMesh(scene, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
@@ -315,7 +321,7 @@ export class Battle {
       p.mesh.rotation.x += dt * p.spin; p.mesh.rotation.y += dt * p.spin * 0.7;
       p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
       p.mesh.scale.multiplyScalar(1 + dt * 0.6);
-      if (p.life <= 0) { this.scene.remove(p.mesh); this.particles.splice(i, 1); }
+      if (p.life <= 0) { this.scene.remove(p.mesh); disposeObjectMesh(p.mesh); this.particles.splice(i, 1); }
     }
     for (let i = this.anims.length - 1; i >= 0; i--) {
       const a = this.anims[i];
@@ -336,6 +342,8 @@ export class Battle {
   render(r) { r.render(this.scene, this.cam); }
   destroy() {
     this.timers.forEach(clearTimeout);
+    for (const p of this.particles) disposeObjectMesh(p.mesh);
+    this.particles = [];
     ui.battle.style.display = 'none';
   }
 
