@@ -1,19 +1,152 @@
 // battle.js — the battle engine
 import * as THREE from 'three';
 import { lam, lamT, buildMon } from './models.js';
-import { SPECIES, movesFor, typeMult, statAt, monBattleStats, furyProfile, monName, xpFor, makeMon } from './species.js';
-import { ui, Menu, setHp, setXp, flash, partyScreen } from './ui.js';
+import { SPECIES, movesFor, typeMult, statAt, monBattleStats, furyProfile, monName, xpFor, makeMon, TYPE_COLORS } from './species.js';
+import { ui, Menu, setHp, setXp, flash, partyScreen, setTypeChip, floatText } from './ui.js';
 import { sfx, playSong } from './audio.js';
+import { makeTex } from './world.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 
 const BG = {
-  field:   { sky: 0x8ec8f0, ground: 0x58a83c, fog: 30 },
-  cave:    { sky: 0x181828, ground: 0x484858, fog: 22 },
-  grave:   { sky: 0x282038, ground: 0x384038, fog: 20 },
-  stadium: { sky: 0xf0d8a0, ground: 0xc8b088, fog: 34 },
-  glitch:  { sky: 0x100010, ground: 0x380838, fog: 18 },
+  field:   { sky: 0x8ec8f0, ground: 0x58a83c, platform: 0x48a038, fog: 30 },
+  cave:    { sky: 0x181828, ground: 0x484858, platform: 0x585870, fog: 22 },
+  grave:   { sky: 0x282038, ground: 0x384038, platform: 0x485044, fog: 20 },
+  stadium: { sky: 0xf0d8a0, ground: 0xc8b088, platform: 0xb09878, fog: 34 },
+  glitch:  { sky: 0x100010, ground: 0x380838, platform: 0x501050, fog: 18 },
 };
+
+function groundTex(base, flecks, repeat = 7) {
+  return makeTex(64, (g, sz) => {
+    g.fillStyle = base; g.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 300; i++) {
+      g.fillStyle = flecks[i % flecks.length];
+      g.fillRect(Math.random() * sz | 0, Math.random() * sz | 0, 2, 2);
+    }
+  }, repeat);
+}
+const BG_TEX = {
+  field: groundTex('#58a83c', ['#4c9834', '#62b848', '#6cc050', '#3c8828'], 9),
+  cave: groundTex('#484858', ['#383848', '#585868', '#303040'], 7),
+  grave: groundTex('#384038', ['#283028', '#485048', '#304038'], 7),
+  stadium: groundTex('#c8b088', ['#b09878', '#d8c098', '#a88868'], 8),
+  glitch: groundTex('#380838', ['#501050', '#281028', '#682068', '#18c858'], 7),
+};
+
+function envMesh(scene, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+  scene.add(m);
+  return m;
+}
+function envCloud(scene, x, y, z, scale = 1, color = 0xffffff) {
+  const g = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1.6 + (i % 2) * 0.8, 0.55, 0.9), new THREE.MeshBasicMaterial({ color }));
+    b.position.set(i * 0.9 - 1.3, (i % 2) * 0.18, (i % 3) * 0.18);
+    g.add(b);
+  }
+  g.position.set(x, y, z); g.scale.setScalar(scale);
+  scene.add(g);
+  return g;
+}
+function envTree(scene, x, z, scale = 1, dark = false) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.8, 5), lam(0x684828));
+  trunk.position.y = 0.4;
+  const top = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.7, 6), lam(dark ? 0x183820 : 0x2c8028));
+  top.position.y = 1.45;
+  g.add(trunk, top);
+  g.position.set(x, 0, z); g.scale.setScalar(scale);
+  scene.add(g);
+  return g;
+}
+function envRock(scene, x, z, scale = 1, color = 0x808088) {
+  return envMesh(scene, new THREE.IcosahedronGeometry(0.55 * scale, 0), lam(color), x, 0.32 * scale, z, R(0, 2), R(0, 2), 0);
+}
+function buildBattleEnv(scene, key) {
+  const anim = [];
+  if (key === 'field') {
+    for (const [x, z, h, c] of [[-8, -11, 3.2, 0x487858], [0, -13, 4.0, 0x3c684c], [8, -11, 3.0, 0x487858]]) {
+      envMesh(scene, new THREE.ConeGeometry(4.2, h, 5), lam(c), x, h / 2 - 0.05, z);
+    }
+    for (const [x, z, sc] of [[-6.5, -4.6, 0.9], [6.4, -5.3, 1.05], [-8.2, -2.2, 0.8], [8.4, -2.5, 0.85]]) envTree(scene, x, z, sc);
+    for (let i = 0; i < 18; i++) {
+      const flower = envMesh(scene, new THREE.SphereGeometry(0.06, 4, 3), lam([0xf85050, 0xf8d838, 0xf0f0f0][i % 3]), R(-7, 7), 0.12, R(-5.5, 1.5));
+      flower.scale.y = 0.7;
+    }
+    for (const [x, y, z, sc] of [[-4.8, 4.0, -10, 0.9], [5.8, 4.4, -11, 0.75], [0, 4.7, -13, 1.0]]) {
+      const cl = envCloud(scene, x, y, z, sc);
+      const base = x;
+      anim.push(t => { cl.position.x = base + Math.sin(t * 0.18 + z) * 0.45; });
+    }
+  } else if (key === 'cave') {
+    for (let i = 0; i < 14; i++) {
+      const x = -8 + i * 1.25, z = -7.5 - (i % 3) * 1.2;
+      envMesh(scene, new THREE.ConeGeometry(0.45 + (i % 3) * 0.16, 1.8 + (i % 4) * 0.6, 5), lam(0x343444), x, 0.9, z);
+    }
+    for (let i = 0; i < 8; i++) {
+      const st = envMesh(scene, new THREE.ConeGeometry(0.35 + (i % 2) * 0.16, 1.5 + (i % 3) * 0.45, 5), lam(0x282838), -7 + i * 2, 4.2, -5.8 - (i % 2), Math.PI, 0, 0);
+      st.rotation.z = Math.PI;
+    }
+    for (const [x, z, c] of [[-4.5, -3.6, 0x68d8f0], [4.8, -4.1, 0xb878f0], [0.5, -6.4, 0x68f0c8]]) {
+      const cr = envMesh(scene, new THREE.OctahedronGeometry(0.45, 0), lam(c, { emissive: c, emissiveIntensity: 0.25 }), x, 0.55, z, 0, 0.3, 0.2);
+      cr.scale.y = 1.8;
+      anim.push(t => { cr.rotation.y = t * 0.5 + x; });
+    }
+    for (const [x, z] of [[-6.8, -1.8], [6.8, -2.2]]) {
+      envRock(scene, x, z, 1.2, 0x585868);
+    }
+  } else if (key === 'grave') {
+    const moon = envMesh(scene, new THREE.CircleGeometry(1.1, 18), new THREE.MeshBasicMaterial({ color: 0xf0e8c8 }), 5.8, 5.3, -12);
+    moon.rotation.y = 0;
+    for (let i = 0; i < 12; i++) {
+      const x = -7 + (i % 6) * 2.4, z = -4.2 - Math.floor(i / 6) * 2.3 - (i % 2) * 0.35;
+      const gr = envMesh(scene, new THREE.BoxGeometry(0.48, 0.78, 0.15), lam(0x808088), x, 0.39, z, 0, R(-0.12, 0.12), 0);
+      envMesh(scene, new THREE.SphereGeometry(0.24, 6, 4, 0, Math.PI * 2, 0, Math.PI / 2), lam(0x888890), x, 0.78, z);
+      gr.rotation.z = R(-0.06, 0.06);
+    }
+    for (const [x, z, sc] of [[-7.5, -6.5, 1.2], [7.2, -6.2, 1.1], [-5.6, -2.5, 0.8]]) {
+      const trunk = envMesh(scene, new THREE.CylinderGeometry(0.12, 0.22, 1.7, 5), lam(0x282018), x, 0.85, z);
+      trunk.rotation.z = 0.15 * sc;
+      for (const side of [-1, 1]) envMesh(scene, new THREE.CylinderGeometry(0.04, 0.07, 0.9, 4), lam(0x282018), x + side * 0.28 * sc, 1.55, z, 0, 0, side * 0.75);
+    }
+    for (let i = 0; i < 5; i++) {
+      const w = envMesh(scene, new THREE.SphereGeometry(0.16, 6, 4), lam(0xb8d8f0, { transparent: true, opacity: 0.55, emissive: 0x6888c8, emissiveIntensity: 0.4 }), R(-5, 5), R(0.7, 1.8), R(-5.5, -2));
+      const hx = w.position.x, hy = w.position.y;
+      anim.push(t => { w.position.x = hx + Math.sin(t * 0.9 + i) * 0.35; w.position.y = hy + Math.sin(t * 1.7 + i) * 0.12; });
+    }
+  } else if (key === 'stadium') {
+    for (const side of [-1, 1]) {
+      envMesh(scene, new THREE.BoxGeometry(2.0, 2.2, 9.5), lam(0x9a8068), side * 8.0, 1.1, -3.8);
+      envMesh(scene, new THREE.BoxGeometry(1.6, 0.35, 9.7), lam(0xd0b080), side * 7.65, 2.35, -3.8);
+      for (let i = 0; i < 20; i++) {
+        envMesh(scene, new THREE.BoxGeometry(0.16, 0.16, 0.16), lam([0xf0d040, 0x3858c8, 0xe05050, 0xf0f0f0][i % 4]), side * 7.3, 2.62 + (i % 2) * 0.18, -7.4 + i * 0.38);
+      }
+    }
+    envMesh(scene, new THREE.BoxGeometry(13.5, 2.6, 1.2), lam(0x9a8068), 0, 1.3, -9.2);
+    for (const x of [-5.5, 5.5]) {
+      envMesh(scene, new THREE.CylinderGeometry(0.13, 0.16, 2.3, 6), lam(0x483828), x, 1.15, -6.6);
+      const fl = envMesh(scene, new THREE.ConeGeometry(0.3, 0.72, 5), lam(0xf88828, { emissive: 0xf86818, emissiveIntensity: 0.4 }), x, 2.65, -6.6);
+      anim.push(t => { fl.scale.y = 1 + Math.sin(t * 9 + x) * 0.18; });
+    }
+    for (const x of [-3.2, 3.2]) envMesh(scene, new THREE.BoxGeometry(0.75, 1.6, 0.06), lam(x < 0 ? 0xc03838 : 0x3858c8), x, 3.3, -8.55);
+  } else if (key === 'glitch') {
+    const grid = new THREE.GridHelper(24, 16, 0x30f070, 0x702080);
+    grid.position.y = 0.035;
+    scene.add(grid);
+    for (let i = 0; i < 12; i++) {
+      const c = [0x30f070, 0xf038c8, 0x38c8f0, 0xf0e838][i % 4];
+      const cube = envMesh(scene, new THREE.BoxGeometry(0.38, 0.38, 0.38), lam(c, { emissive: c, emissiveIntensity: 0.35 }), R(-7, 7), R(1.2, 4.8), R(-8, -2));
+      const hy = cube.position.y;
+      anim.push(t => { cube.rotation.x = t * (0.5 + i * 0.04); cube.rotation.y = t * 0.7; cube.position.y = hy + Math.sin(t * 1.4 + i) * 0.18; });
+    }
+    for (let i = 0; i < 7; i++) {
+      envMesh(scene, new THREE.BoxGeometry(R(0.6, 1.7), R(0.2, 1.3), 0.05), lam(i % 2 ? 0x080808 : 0xf038c8), R(-8, 8), R(2, 5), R(-11, -7));
+    }
+  }
+  return anim;
+}
 
 function animParts(ud, t) {
   ud.wings && ud.wings.forEach(w => {
@@ -65,6 +198,7 @@ export class Battle {
     this.phase = 'intro';
     this.anims = [];
     this.timers = [];
+    this.particles = [];
     this.menu = null;
     this.eIdx = 0;
     this.caughtMon = null;
@@ -86,11 +220,13 @@ export class Battle {
     const sun = new THREE.DirectionalLight(0xfff2d0, 1.3);
     sun.position.set(6, 12, 8); s.add(sun);
 
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 20), lam(bg.ground));
+    const bgKey = opts.bg || 'field';
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 20), lamT(BG_TEX[bgKey] || BG_TEX.field));
     ground.rotation.x = -Math.PI / 2; s.add(ground);
+    this.envAnim = buildBattleEnv(s, bgKey);
     // stage discs
-    for (const [x, z, c] of [[-2.3, 0.9, 0x488838], [2.3, -0.9, 0x488838]]) {
-      const d = new THREE.Mesh(new THREE.CircleGeometry(1.3, 12), lam(c === 0x488838 ? (opts.bg === 'stadium' ? 0xb09878 : 0x48a038) : c));
+    for (const [x, z] of [[-2.3, 0.9], [2.3, -0.9]]) {
+      const d = new THREE.Mesh(new THREE.CircleGeometry(1.3, 12), lam(bg.platform || 0x48a038));
       d.rotation.x = -Math.PI / 2; d.position.set(x, 0.02, z); s.add(d);
     }
     this.cam = new THREE.PerspectiveCamera(50, 320 / 240, 0.1, 60);
@@ -115,6 +251,9 @@ export class Battle {
     // ui
     ui.battle.style.display = 'block';
     ui.menu.style.display = 'none';
+    ui.fxLayer.innerHTML = '';
+    ui.hpEnemy.classList.remove('fury');
+    ui.hpPlayer.classList.remove('fury');
     playSong({ wild: 'wild', trainer: 'trainer', gym: 'gym', boss: 'gym', e4: 'champion', champion: 'champion', legend: 'legend' }[this.o.kind] || 'wild');
 
     const enemy = this.enemy();
@@ -140,6 +279,7 @@ export class Battle {
     mon.furyUsed = true;
     attachFuryAura(mesh);
     (isPlayer ? ui.pName : ui.eName).textContent = this.displayName(mon);
+    (isPlayer ? ui.hpPlayer : ui.hpEnemy).classList.add('fury');
     sfx('levelup');
     return `${monName(mon)}'s ENDANGERED FURY awakened!\nATK and SPD rose! DEF fell!`;
   }
@@ -151,6 +291,16 @@ export class Battle {
   wait(ms, cb) { this.timers.push(setTimeout(cb, ms)); }
   animate(dur, fn, done) { this.anims.push({ t: 0, dur, fn, done }); }
   update(dt, t) {
+    if (this.envAnim) for (const fn of this.envAnim) fn(t, dt);
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.mesh.rotation.x += dt * p.spin; p.mesh.rotation.y += dt * p.spin * 0.7;
+      p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+      p.mesh.scale.multiplyScalar(1 + dt * 0.6);
+      if (p.life <= 0) { this.scene.remove(p.mesh); this.particles.splice(i, 1); }
+    }
     for (let i = this.anims.length - 1; i >= 0; i--) {
       const a = this.anims[i];
       a.t += dt / a.dur;
@@ -185,6 +335,8 @@ export class Battle {
     if (m.fury) attachFuryAura(mesh);
     else this.checkFury(m, mesh, true);
     ui.pName.textContent = this.displayName(m); ui.pLv.textContent = 'Lv' + m.lv;
+    ui.hpPlayer.classList.toggle('fury', !!m.fury);
+    setTypeChip(ui.pType, sp.type);
     setHp(ui.pHp, m.hp, m.maxHp); setXp(m);
     sfx('cry');
     this.animate(0.35, t => mesh.scale.setScalar(Math.max(0.01, target * t)));
@@ -199,6 +351,8 @@ export class Battle {
     if (e.fury) attachFuryAura(mesh);
     else this.checkFury(e, mesh, false);
     ui.eName.textContent = this.displayName(e); ui.eLv.textContent = 'Lv' + e.lv;
+    ui.hpEnemy.classList.toggle('fury', !!e.fury);
+    setTypeChip(ui.eType, sp.type);
     setHp(ui.eHp, e.hp, e.maxHp);
     if (e.shiny) sfx('levelup');
     this.animate(0.35, t => mesh.scale.setScalar(Math.max(0.01, this.eBase * t)));
@@ -220,7 +374,11 @@ export class Battle {
   }
   moveMenu() {
     const m = this.activeMon(), moves = movesFor(SPECIES[m.id]);
-    const items = moves.map(mv => ({ label: `${mv.name} (${mv.type})`, value: mv }));
+    const items = moves.map(mv => {
+      const mult = typeMult(mv.type, this.enemySp().type);
+      const hint = mult > 1 ? ' ▲' : mult < 1 ? ' ▽' : '';
+      return { label: mv.name + hint, value: mv, type: mv.type };
+    });
     items.push({ label: 'BACK', value: 'back' });
     this.menu = new Menu(ui.menu, items, { onSelect: v => v === 'back' ? this.showMenu() : this.fight(v) });
   }
@@ -247,10 +405,39 @@ export class Battle {
     const a = monBattleStats(attacker), d = monBattleStats(defender);
     const mult = typeMult(mv.type, dSp.type);
     const stab = mv.type === aSp.type ? 1.5 : 1;
-    // hp-proportional damage: neutral STAB hit ~20% maxHp, stats tilt it
-    const edge = a.atk / (a.atk + d.def);
-    const raw = (mv.pow / 7) * 0.28 * defender.maxHp * edge * mult * stab * R(0.85, 1.15);
+    // hp-proportional damage: neutral STAB hit is about a quarter of maxHp, stats tilt it
+    const edge = a.atk / (a.atk + d.def * 0.78);
+    const raw = (mv.pow / 7) * 0.38 * defender.maxHp * edge * mult * stab * R(0.85, 1.15);
     return { dmg: Math.max(mult === 0 ? 0 : 1, Math.round(raw)), mult };
+  }
+
+  impactBurst(obj, mult, type) {
+    const color = TYPE_COLORS[type] || 0xf0f0f0;
+    const count = mult > 1 ? 14 : mult < 1 ? 6 : 9;
+    const origin = new THREE.Vector3();
+    obj.getWorldPosition(origin);
+    origin.y += 0.85;
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false });
+      const m = new THREE.Mesh(new THREE.TetrahedronGeometry(mult > 1 ? 0.09 : 0.065), mat);
+      m.position.copy(origin);
+      const a = R(0, Math.PI * 2), up = R(0.8, 2.2), sp = R(1.2, mult > 1 ? 3.2 : 2.2);
+      const vel = new THREE.Vector3(Math.cos(a) * sp, up, Math.sin(a) * sp);
+      this.scene.add(m);
+      const life = R(0.35, 0.62);
+      this.particles.push({ mesh: m, vel, life, maxLife: life, spin: R(5, 12) });
+    }
+  }
+
+  floatAt(text, obj, cls = '') {
+    const pos = new THREE.Vector3();
+    obj.getWorldPosition(pos);
+    pos.y += 1.7;
+    pos.project(this.cam);
+    floatText(text, pos.x * 0.5 + 0.5, -pos.y * 0.5 + 0.5, cls);
+  }
+  floatDamage(dmg, obj, mult) {
+    this.floatAt('-' + dmg, obj, mult > 1 ? 'super' : mult < 1 ? 'weak' : '');
   }
 
   attackAnim(from, to, cb) {
@@ -280,23 +467,32 @@ export class Battle {
         defender.hp = Math.max(0, defender.hp - dmg);
         const isP = defObj === this.pObj;
         setHp(isP ? ui.pHp : ui.eHp, defender.hp, defender.maxHp);
+        this.floatDamage(dmg, defObj, mult);
+        this.impactBurst(defObj, mult, move.type);
+        if (mult > 1) {
+          const cx = this.cam.position.x, cy = this.cam.position.y;
+          this.animate(0.22, tt => {
+            this.cam.position.x = cx + Math.sin(tt * 42) * 0.045 * (1 - tt);
+            this.cam.position.y = cy + Math.cos(tt * 37) * 0.03 * (1 - tt);
+          }, () => { this.cam.position.x = cx; this.cam.position.y = cy; });
+        }
         const furyMsg = this.checkFury(defender, defMesh, isP);
         this.shakeAnim(defObj, () => {
           const lines = [];
           if (mult > 1) lines.push("It's super effective!");
           else if (mult < 1) lines.push("It's not very effective...");
           if (furyMsg) lines.push(furyMsg);
-          if (lines.length) this.say(lines.join('\n'), cb, furyMsg ? 1400 : 900);
+          if (lines.length) this.say(lines.join('\n'), cb, furyMsg ? 1150 : 620);
           else cb();
         });
       });
-    }, 800);
+    }, 520);
   }
 
   enemyAttack(cb) {
     const P = this.activeMon(), E = this.enemy();
     const mv = movesFor(this.enemySp());
-    const move = Math.random() < 0.6 ? mv[1] : mv[0];
+    const move = this.o.enemyMoveIdx !== undefined ? mv[this.o.enemyMoveIdx] : (Math.random() < 0.6 ? mv[1] : mv[0]);
     const who = (this.o.kind === 'wild' || this.o.kind === 'legend') ? 'Wild' : 'Enemy';
     this.doAttack(E, P, this.eObj, this.pObj, this.pMesh, move,
       `${who} ${monName(E)} used ${move.name}!`, () => {
@@ -398,9 +594,11 @@ export class Battle {
     this.potions--;
     this.o.potionsUsed = (this.o.potionsUsed || 0) + 1;
     sfx('heal');
+    const before = P.hp;
     P.hp = Math.min(P.maxHp, P.hp + 45);
     setHp(ui.pHp, P.hp, P.maxHp);
-    this.say(`Used a POTION!\n${monName(P)} recovered 45 HP!`, () => this.enemyTurn(), 1100);
+    this.floatAt('+' + (P.hp - before), this.pObj, 'heal');
+    this.say(`Used a POTION!\n${monName(P)} recovered ${P.hp - before} HP!`, () => this.enemyTurn(), 850);
   }
 
   tryRun() {

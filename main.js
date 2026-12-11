@@ -148,6 +148,7 @@ const api = {
   battle: opts => startBattle(opts),
   rival(lv, pre, post, flag) { rivalFight(lv, pre, post, flag); },
   heal() { healParty(); sfx('heal'); },
+  blackout() { blackout(); },
 };
 
 function rivalFight(lv, pre, post, flag) {
@@ -186,6 +187,8 @@ function intro() {
   playSong('town');
   fade(true, () => {
     player.position.set(0, 0, 64);
+    player.rotation.y = Math.PI;
+    snapCamera();
     fade(false);
     say2([
       { who: 'PROF. MAPLE', text: 'Ah! You must be the new kid.\nName\'s MAPLE. I study MON — little bastards that live in your pocket.' },
@@ -245,8 +248,8 @@ function rivalArrives(starterId) {
         scene.remove(b);
         startBattle({
           kind: 'trainer', enemyName: 'RIVAL BLAYZE',
-          enemyTeam: [{ id: COUNTER[starterId], lv: 5 }],
-          canCatch: false, canRun: false,
+          enemyTeam: [{ id: COUNTER[starterId], lv: 3 }],
+          canCatch: false, canRun: false, enemyMoveIdx: 0,
           onEnd: res => {
             if (res === 'lose') return blackout();
             say2([
@@ -493,6 +496,14 @@ const keys = {};
 let walkT = 0, grassT = 0, encCooldown = 0, e4cd = 0;
 const camTarget = new THREE.Vector3();
 
+function snapCamera() {
+  cam.position.set(
+    player.position.x - Math.sin(player.rotation.y) * 4.4,
+    4.6,
+    player.position.z - Math.cos(player.rotation.y) * 4.4);
+  cam.lookAt(player.position.x, 1.4, player.position.z);
+}
+
 function moveWithCollision(pos, dx, dz, rad = 0.45) {
   let nx = pos.x + dx, nz = pos.z + dz;
   for (const s of W.solids) {
@@ -667,6 +678,11 @@ function updateExplore(dt, t) {
       it.taken = true; scene.remove(it.obj);
       gs.itemsTaken.push(it.kind + it.x + it.z);
       if (it.kind === 'potion') { gs.potions++; sfx('heal'); api.say([{ text: `Found a POTION! (${gs.potions} total)` }]); }
+      else if (it.kind === 'token') {
+        const n = gs.itemsTaken.filter(k => k.startsWith('token')).length;
+        sfx('badge');
+        api.say([{ text: `Found an OLD TOKEN! (${n}/3)\nIt hums with a wrong, golden light.` }]);
+      }
       save();
     }
   }
@@ -771,7 +787,8 @@ function wildEncounter(zone) {
 }
 
 function wildBattle(id, lv) {
-  const shiny = Math.random() < 1 / 64;
+  const shinyCharmed = gs.flags.shinyCharm || localStorage.getItem('mon64_shiny_charm') === '1';
+  const shiny = Math.random() < (shinyCharmed ? 1 / 16 : 1 / 64);
   startBattle({
     kind: 'wild', enemyTeam: [{ id, lv, shiny }],
     onEnd: res => { if (res === 'lose') blackout(); },
@@ -832,11 +849,27 @@ function openPause() {
   stateObj = m;
 }
 
+
+// hidden title-screen cheat: classic Konami sequence unlocks better shiny odds
+const KONAMI = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','KeyB','KeyA'];
+let konamiIdx = 0;
+function checkKonami(code) {
+  if (state !== 'title') { konamiIdx = 0; return; }
+  konamiIdx = code === KONAMI[konamiIdx] ? konamiIdx + 1 : (code === KONAMI[0] ? 1 : 0);
+  if (konamiIdx !== KONAMI.length) return;
+  konamiIdx = 0;
+  localStorage.setItem('mon64_shiny_charm', '1');
+  if (gs) gs.flags.shinyCharm = true;
+  ui.titleSecret.textContent = 'SECRET FOUND: GOLDEN CHARM · SHINIES x4';
+  sfx('levelup');
+}
+
 // ============================================================
 //  INPUT
 // ============================================================
 addEventListener('keydown', e => {
   keys[e.code] = true;
+  checkKonami(e.code);
   audioOn();
   if (e.code === 'KeyM' && state !== 'battle') { setMuted(!isMuted()); if (!isMuted()) updateMusic(); }
   if (state === 'boot') { if (bootT > 1.2) toTitle(); return; }
@@ -864,6 +897,7 @@ addEventListener('keyup', e => keys[e.code] = false);
 function toTitle() {
   state = 'title';
   ui.title.style.display = 'flex';
+  ui.titleSecret.textContent = localStorage.getItem('mon64_shiny_charm') === '1' ? 'GOLDEN CHARM ACTIVE' : '';
   playSong('title');
   const hasSave = !!load();
   const items = [
@@ -876,6 +910,8 @@ function toTitle() {
       if (v === 'cont') {
         gs = load();
         player.position.set(gs.pos.x, 0, gs.pos.z);
+        player.rotation.y = Math.PI;
+        snapCamera();
         rebuildBuddy(); updateHud();
         ui.hud.style.display = 'block';
         restoreTakenItems();
@@ -959,7 +995,7 @@ window.__DBG = {
   setFlags(f) { Object.assign(gs.flags, f); },
   setBadges(n) { gs.badges = n; updateHud(); },
   wildBattle, startBattle, api, heal: healParty, save,
-  forceNewGame() { gs = freshGame(); ui.title.style.display = 'none'; ui.dlg.style.display = 'none'; ui.dlgChoice.style.display = 'none'; state = 'explore'; ui.hud.style.display = 'block'; updateHud(); },
+  forceNewGame() { gs = freshGame(); player.position.set(0, 0, 64); player.rotation.y = Math.PI; snapCamera(); ui.title.style.display = 'none'; ui.dlg.style.display = 'none'; ui.dlgChoice.style.display = 'none'; state = 'explore'; ui.hud.style.display = 'block'; updateHud(); },
   engage(id) { const t = W.trainers.find(t => t.trainer.id === id); if (t) engageTrainer(t); },
   spawnMon(id, x, z, shiny = false) { const m = buildMon(SPECIES[id], shiny); m.position.set(x, 0, z); scene.add(m); return m; },
   SPECIES, W,
