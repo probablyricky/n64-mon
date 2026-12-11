@@ -47,6 +47,13 @@ function makeFuryAura() {
   return g;
 }
 
+function attachFuryAura(mesh) {
+  if (mesh.userData.furyAura) return;
+  const aura = makeFuryAura();
+  mesh.add(aura);
+  mesh.userData.furyAura = aura;
+}
+
 export class Battle {
   // opts: {kind, enemyTeam:[{id,lv,shiny}], enemyName, enemyCls, party, potions,
   //        bg, canCatch, onEnd(result, caughtMon), healAfter}
@@ -131,9 +138,7 @@ export class Battle {
     if (mon.hp / mon.maxHp > profile.threshold) return null;
     mon.fury = true;
     mon.furyUsed = true;
-    const aura = makeFuryAura();
-    mesh.add(aura);
-    mesh.userData.furyAura = aura;
+    attachFuryAura(mesh);
     (isPlayer ? ui.pName : ui.eName).textContent = this.displayName(mon);
     sfx('levelup');
     return `${monName(mon)}'s ENDANGERED FURY awakened!\nATK and SPD rose! DEF fell!`;
@@ -177,11 +182,8 @@ export class Battle {
     const target = mesh.scale.x * 1.15;
     mesh.scale.setScalar(0.01);
     this.pObj.add(mesh); this.pMesh = mesh;
-    if (m.fury) {
-      const aura = makeFuryAura();
-      mesh.add(aura);
-      mesh.userData.furyAura = aura;
-    }
+    if (m.fury) attachFuryAura(mesh);
+    else this.checkFury(m, mesh, true);
     ui.pName.textContent = this.displayName(m); ui.pLv.textContent = 'Lv' + m.lv;
     setHp(ui.pHp, m.hp, m.maxHp); setXp(m);
     sfx('cry');
@@ -194,11 +196,8 @@ export class Battle {
     this.eBase = mesh.scale.x;
     mesh.scale.setScalar(0.01);
     this.eObj.add(mesh); this.eMesh = mesh;
-    if (e.fury) {
-      const aura = makeFuryAura();
-      mesh.add(aura);
-      mesh.userData.furyAura = aura;
-    }
+    if (e.fury) attachFuryAura(mesh);
+    else this.checkFury(e, mesh, false);
     ui.eName.textContent = this.displayName(e); ui.eLv.textContent = 'Lv' + e.lv;
     setHp(ui.eHp, e.hp, e.maxHp);
     if (e.shiny) sfx('levelup');
