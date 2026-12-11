@@ -4,7 +4,7 @@ import { SPECIES, monName, monStats, statAt, TYPE_COLORS, TYPE_NAMES } from './s
 
 export const $ = id => document.getElementById(id);
 export const ui = {
-  hud: $('hud'), hudLead: $('hudLead'), hudBadges: $('hudBadges'), hint: $('hint'),
+  hud: $('hud'), hudLead: $('hudLead'), hudBadges: $('hudBadges'), hint: $('hint'), minimap: $('minimap'), locBanner: $('locBanner'),
   dlg: $('dlg'), dlgWho: $('dlgWho'), dlgText: $('dlgText'), dlgChoice: $('dlgChoice'),
   battle: $('battleUI'), msg: $('msg'), menu: $('menu'), fxLayer: $('fxLayer'),
   hpEnemy: $('hpEnemy'), hpPlayer: $('hpPlayer'),
