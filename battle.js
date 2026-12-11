@@ -444,7 +444,7 @@ export class Battle {
   catchResult() {
     const E = this.enemy(), sp = this.enemySp();
     const hpFrac = E.hp / E.maxHp;
-    let chance = sp.catchRate * (1.55 - hpFrac) + (E.shiny ? -0.05 : 0) + (E.fury ? -0.08 : 0);
+    let chance = Math.max(0.01, sp.catchRate * (1.55 - hpFrac) + (E.shiny ? -0.05 : 0) + (E.fury ? -0.08 : 0));
     if (Math.random() < chance) {
       this.ball.visible = false;
       sfx('caught');
