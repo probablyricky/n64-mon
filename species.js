@@ -17,6 +17,10 @@ export const TYPE_NAMES = {
   NRM:'NORMAL', FIR:'FIRE', WTR:'WATER', GRS:'GRASS', ELE:'ELECTRIC', ROC:'ROCK',
   GND:'GROUND', FLY:'FLYING', PSY:'PSYCHIC', BUG:'BUG', GHO:'GHOST', DRG:'DRAGON'
 };
+export const TYPE_COLORS = {
+  NRM: 0xc8b898, FIR: 0xf07838, WTR: 0x58a8e8, GRS: 0x78c858, ELE: 0xf0d040, ROC: 0xa89878,
+  GND: 0xd0a050, FLY: 0xa8c8e8, PSY: 0xe878b8, BUG: 0xa8c048, GHO: 0x8878c8, DRG: 0x7868e0,
+};
 
 export const ARCHETYPES = ['cute', 'tough', 'weird'];
 const TYPE_ARCHETYPE = {
@@ -53,7 +57,7 @@ export function typeMult(atkType, defType) {
 
 // per-type signature moves (every mon also knows TACKLE)
 export const MOVES = {
-  TACKLE: { name: 'TACKLE',    type: 'NRM', pow: 5 },
+  TACKLE: { name: 'TACKLE',    type: 'NRM', pow: 7 },
   NRM: { name: 'SLAM',         type: 'NRM', pow: 7 },
   FIR: { name: 'EMBER SPIT',   type: 'FIR', pow: 7 },
   WTR: { name: 'BUBBLE SHOT',  type: 'WTR', pow: 7 },
@@ -353,5 +357,5 @@ export function monBattleStats(m) {
   };
 }
 export function monName(m) {
-  return (m.shiny ? '✦' : '') + SPECIES[m.id].name;
+  return (m.shiny ? '*' : '') + SPECIES[m.id].name;
 }
