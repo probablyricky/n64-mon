@@ -177,6 +177,10 @@ function animParts(ud, t) {
   });
   ud.tails && ud.tails.forEach((tl, i) => { tl.rotation.y = Math.sin(t * 3 + i * 0.8) * 0.16; });
   ud.head && (ud.head.rotation.x = Math.sin(t * 2) * 0.05);
+  if (ud.shinySparkles) {
+    ud.shinySparkles.rotation.y = t * 1.7;
+    ud.shinySparkles.children.forEach((st, i) => { st.position.y = 0.45 + (i % 3) * 0.28 + Math.sin(t * 3.5 + i) * 0.07; st.rotation.y = t * 3; });
+  }
   if (ud.furyAura) {
     ud.furyAura.rotation.y = t * 2.4;
     const pulse = 1 + Math.sin(t * 7) * 0.08;
@@ -200,6 +204,20 @@ function makeFuryAura() {
   glow.position.y = 0.045;
   g.add(ring, glow);
   return g;
+}
+
+
+function attachShinySparkles(mesh) {
+  if (mesh.userData.shinySparkles) return;
+  const g = new THREE.Group();
+  for (let i = 0; i < 5; i++) {
+    const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xf8d848 : 0xfff0a0 }));
+    const a = i / 5 * Math.PI * 2;
+    st.position.set(Math.cos(a) * 0.72, 0.45 + (i % 3) * 0.28, Math.sin(a) * 0.72);
+    g.add(st);
+  }
+  mesh.add(g);
+  mesh.userData.shinySparkles = g;
 }
 
 function attachFuryAura(mesh) {
@@ -320,7 +338,7 @@ export class Battle {
       p.mesh.position.addScaledVector(p.vel, dt);
       p.mesh.rotation.x += dt * p.spin; p.mesh.rotation.y += dt * p.spin * 0.7;
       p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
-      p.mesh.scale.multiplyScalar(1 + dt * 0.6);
+      p.mesh.scale.multiplyScalar(1 + dt * (p.grow || 0.6));
       if (p.life <= 0) { this.scene.remove(p.mesh); disposeObjectMesh(p.mesh); this.particles.splice(i, 1); }
     }
     for (let i = this.anims.length - 1; i >= 0; i--) {
@@ -356,6 +374,7 @@ export class Battle {
     const target = mesh.scale.x * 1.15;
     mesh.scale.setScalar(0.01);
     this.pObj.add(mesh); this.pMesh = mesh;
+    if (m.shiny) attachShinySparkles(mesh);
     if (m.fury) attachFuryAura(mesh);
     else this.checkFury(m, mesh, true);
     ui.pName.textContent = this.displayName(m); ui.pLv.textContent = 'Lv' + m.lv;
@@ -372,6 +391,7 @@ export class Battle {
     this.eBase = mesh.scale.x;
     mesh.scale.setScalar(0.01);
     this.eObj.add(mesh); this.eMesh = mesh;
+    if (e.shiny) attachShinySparkles(mesh);
     if (e.fury) attachFuryAura(mesh);
     else this.checkFury(e, mesh, false);
     ui.eName.textContent = this.displayName(e); ui.eLv.textContent = 'Lv' + e.lv;
@@ -404,6 +424,7 @@ export class Battle {
       return { label: mv.name + hint, value: mv, type: mv.type };
     });
     items.push({ label: 'BACK', value: 'back' });
+    this.say('Choose a move. ▲ super effective · ▽ weak');
     this.menu = new Menu(ui.menu, items, { onSelect: v => v === 'back' ? this.showMenu() : this.fight(v) });
   }
 
@@ -437,20 +458,25 @@ export class Battle {
 
   impactBurst(obj, mult, type) {
     const color = TYPE_COLORS[type] || 0xf0f0f0;
-    const count = mult > 1 ? 14 : mult < 1 ? 6 : 9;
+    const count = mult > 1 ? 18 : mult < 1 ? 8 : 12;
     const origin = new THREE.Vector3();
     obj.getWorldPosition(origin);
     origin.y += 0.85;
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false });
-      const m = new THREE.Mesh(new THREE.TetrahedronGeometry(mult > 1 ? 0.09 : 0.065), mat);
+      const m = new THREE.Mesh(new THREE.TetrahedronGeometry(mult > 1 ? 0.115 : 0.082), mat);
       m.position.copy(origin);
       const a = R(0, Math.PI * 2), up = R(0.8, 2.2), sp = R(1.2, mult > 1 ? 3.2 : 2.2);
-      const vel = new THREE.Vector3(Math.cos(a) * sp, up, Math.sin(a) * sp);
+      const vel = new THREE.Vector3(Math.cos(a) * sp * 1.25, up, Math.sin(a) * sp * 1.25);
       this.scene.add(m);
       const life = R(0.35, 0.62);
-      this.particles.push({ mesh: m, vel, life, maxLife: life, spin: R(5, 12) });
+      this.particles.push({ mesh: m, vel, life, maxLife: life, spin: R(5, 12), grow: 0.6 });
     }
+    const ringMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: mult > 1 ? 0.25 : 0.16, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.32, 18), ringMat);
+    ring.position.copy(origin);
+    this.scene.add(ring);
+    this.particles.push({ mesh: ring, vel: new THREE.Vector3(), life: 0.28, maxLife: 0.28, spin: 0, grow: 2.2 });
   }
 
   floatAt(text, obj, cls = '') {
