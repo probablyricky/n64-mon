@@ -1,7 +1,7 @@
 // battle.js — the battle engine
 import * as THREE from 'three';
 import { lam, lamT, buildMon } from './models.js';
-import { SPECIES, movesFor, typeMult, statAt, monStats, monName, xpFor, makeMon } from './species.js';
+import { SPECIES, movesFor, typeMult, statAt, monBattleStats, furyProfile, monName, xpFor, makeMon } from './species.js';
 import { ui, Menu, setHp, setXp, flash, partyScreen } from './ui.js';
 import { sfx, playSong } from './audio.js';
 
@@ -22,6 +22,29 @@ function animParts(ud, t) {
   });
   ud.tails && ud.tails.forEach((tl, i) => { tl.rotation.y = Math.sin(t * 3 + i * 0.8) * 0.16; });
   ud.head && (ud.head.rotation.x = Math.sin(t * 2) * 0.05);
+  if (ud.furyAura) {
+    ud.furyAura.rotation.y = t * 2.4;
+    const pulse = 1 + Math.sin(t * 7) * 0.08;
+    ud.furyAura.scale.set(pulse, pulse, pulse);
+  }
+}
+
+function makeFuryAura() {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.58, 0.035, 5, 16),
+    new THREE.MeshBasicMaterial({ color: 0xff4218, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.07;
+  const glow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.58, 14),
+    new THREE.MeshBasicMaterial({ color: 0xff6818, transparent: true, opacity: 0.18, depthWrite: false })
+  );
+  glow.rotation.x = -Math.PI / 2;
+  glow.position.y = 0.045;
+  g.add(ring, glow);
+  return g;
 }
 
 export class Battle {
@@ -45,6 +68,7 @@ export class Battle {
       if (e.hp === undefined) e.hp = e.maxHp;
       if (e.xp === undefined) e.xp = 0;
     });
+    [...this.party, ...this.o.enemyTeam].forEach(m => { m.fury = false; m.furyUsed = false; });
 
     // scene
     const bg = BG[opts.bg || 'field'];
@@ -99,6 +123,21 @@ export class Battle {
   enemySp() { return SPECIES[this.enemy().id]; }
   activeMon() { return this.party.find(m => m.hp > 0) || this.party[0]; }
   activeIdx() { return this.party.indexOf(this.activeMon()); }
+  displayName(m) { return monName(m) + (m.fury ? ' FURY' : ''); }
+
+  checkFury(mon, mesh, isPlayer) {
+    if (!mon || mon.hp <= 0 || mon.furyUsed) return null;
+    const profile = furyProfile(SPECIES[mon.id]);
+    if (mon.hp / mon.maxHp > profile.threshold) return null;
+    mon.fury = true;
+    mon.furyUsed = true;
+    const aura = makeFuryAura();
+    mesh.add(aura);
+    mesh.userData.furyAura = aura;
+    (isPlayer ? ui.pName : ui.eName).textContent = this.displayName(mon);
+    sfx('levelup');
+    return `${monName(mon)}'s ENDANGERED FURY awakened!\nATK and SPD rose! DEF fell!`;
+  }
 
   say(text, cb, wait = 1100) {
     ui.msg.textContent = text;
@@ -138,7 +177,12 @@ export class Battle {
     const target = mesh.scale.x * 1.15;
     mesh.scale.setScalar(0.01);
     this.pObj.add(mesh); this.pMesh = mesh;
-    ui.pName.textContent = monName(m); ui.pLv.textContent = 'Lv' + m.lv;
+    if (m.fury) {
+      const aura = makeFuryAura();
+      mesh.add(aura);
+      mesh.userData.furyAura = aura;
+    }
+    ui.pName.textContent = this.displayName(m); ui.pLv.textContent = 'Lv' + m.lv;
     setHp(ui.pHp, m.hp, m.maxHp); setXp(m);
     sfx('cry');
     this.animate(0.35, t => mesh.scale.setScalar(Math.max(0.01, target * t)));
@@ -150,7 +194,12 @@ export class Battle {
     this.eBase = mesh.scale.x;
     mesh.scale.setScalar(0.01);
     this.eObj.add(mesh); this.eMesh = mesh;
-    ui.eName.textContent = monName(e); ui.eLv.textContent = 'Lv' + e.lv;
+    if (e.fury) {
+      const aura = makeFuryAura();
+      mesh.add(aura);
+      mesh.userData.furyAura = aura;
+    }
+    ui.eName.textContent = this.displayName(e); ui.eLv.textContent = 'Lv' + e.lv;
     setHp(ui.eHp, e.hp, e.maxHp);
     if (e.shiny) sfx('levelup');
     this.animate(0.35, t => mesh.scale.setScalar(Math.max(0.01, this.eBase * t)));
@@ -196,7 +245,7 @@ export class Battle {
   // ---------- actions ----------
   dmg(attacker, defender, mv) {
     const aSp = SPECIES[attacker.id], dSp = SPECIES[defender.id];
-    const a = monStats(attacker), d = monStats(defender);
+    const a = monBattleStats(attacker), d = monBattleStats(defender);
     const mult = typeMult(mv.type, dSp.type);
     const stab = mv.type === aSp.type ? 1.5 : 1;
     // hp-proportional damage: neutral STAB hit ~20% maxHp, stats tilt it
@@ -232,9 +281,13 @@ export class Battle {
         defender.hp = Math.max(0, defender.hp - dmg);
         const isP = defObj === this.pObj;
         setHp(isP ? ui.pHp : ui.eHp, defender.hp, defender.maxHp);
+        const furyMsg = this.checkFury(defender, defMesh, isP);
         this.shakeAnim(defObj, () => {
-          if (mult > 1) this.say("It's super effective!", cb, 900);
-          else if (mult < 1) this.say("It's not very effective...", cb, 900);
+          const lines = [];
+          if (mult > 1) lines.push("It's super effective!");
+          else if (mult < 1) lines.push("It's not very effective...");
+          if (furyMsg) lines.push(furyMsg);
+          if (lines.length) this.say(lines.join('\n'), cb, furyMsg ? 1400 : 900);
           else cb();
         });
       });
@@ -262,7 +315,7 @@ export class Battle {
         else if (then) then();
         else this.showMenu();
       });
-    if (monStats(P).spd >= monStats(E).spd) pAttack(() => this.enemyTurn());
+    if (monBattleStats(P).spd >= monBattleStats(E).spd) pAttack(() => this.enemyTurn());
     else this.enemyAttack(() => pAttack());
   }
 
@@ -352,7 +405,7 @@ export class Battle {
   }
 
   tryRun() {
-    const pSpd = monStats(this.activeMon()).spd, eSpd = monStats(this.enemy()).spd;
+    const pSpd = monBattleStats(this.activeMon()).spd, eSpd = monBattleStats(this.enemy()).spd;
     if (pSpd >= eSpd || Math.random() < 0.7) {
       sfx('flee');
       this.say('Got away safely!', () => this.finish('flee'), 900);
@@ -392,7 +445,7 @@ export class Battle {
   catchResult() {
     const E = this.enemy(), sp = this.enemySp();
     const hpFrac = E.hp / E.maxHp;
-    let chance = sp.catchRate * (1.55 - hpFrac) + (E.shiny ? -0.05 : 0);
+    let chance = sp.catchRate * (1.55 - hpFrac) + (E.shiny ? -0.05 : 0) + (E.fury ? -0.08 : 0);
     if (Math.random() < chance) {
       this.ball.visible = false;
       sfx('caught');
