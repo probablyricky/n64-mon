@@ -841,8 +841,8 @@ function drawMinimap() {
   const c = ui.minimap;
   if (!c) return;
   const g = c.getContext('2d'), w = c.width, h = c.height;
-  const mx = x => (x + 70) / 140 * w;
-  const mz = z => (z + 78) / 156 * h;
+  const mx = x => (x + 88) / 176 * w;
+  const mz = z => (z + 88) / 176 * h;
   g.clearRect(0, 0, w, h);
   g.fillStyle = '#245c30'; g.fillRect(0, 0, w, h);
   // broad regions, stylized rather than collision-exact
