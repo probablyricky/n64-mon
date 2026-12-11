@@ -348,7 +348,7 @@ export function monBattleStats(m) {
   const f = furyProfile(SPECIES[m.id]);
   return {
     atk: Math.round(st.atk * f.atk),
-    def: Math.max(1, Math.round(st.def * f.def)),
+    def: Math.max(1, Math.floor(st.def * f.def)),
     spd: Math.round(st.spd * f.spd),
   };
 }
