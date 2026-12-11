@@ -1,14 +1,16 @@
 // ui.js — DOM overlays: dialogue, menus, party, dex, transitions
 import { sfx } from './audio.js';
-import { SPECIES, monName, monStats, statAt } from './species.js';
+import { SPECIES, monName, monStats, statAt, TYPE_COLORS, TYPE_NAMES } from './species.js';
 
 export const $ = id => document.getElementById(id);
 export const ui = {
-  hud: $('hud'), hudLead: $('hudLead'), hudBadges: $('hudBadges'), hint: $('hint'),
+  hud: $('hud'), hudLead: $('hudLead'), hudBadges: $('hudBadges'), hint: $('hint'), minimap: $('minimap'), locBanner: $('locBanner'),
   dlg: $('dlg'), dlgWho: $('dlgWho'), dlgText: $('dlgText'), dlgChoice: $('dlgChoice'),
-  battle: $('battleUI'), msg: $('msg'), menu: $('menu'),
-  eName: $('eName'), eLv: $('eLv'), eHp: $('eHp'),
-  pName: $('pName'), pLv: $('pLv'), pHp: $('pHp'), pXp: $('pXp'),
+  battle: $('battleUI'), msg: $('msg'), menu: $('menu'), fxLayer: $('fxLayer'),
+  hpEnemy: $('hpEnemy'), hpPlayer: $('hpPlayer'),
+  eName: $('eName'), eLv: $('eLv'), eHp: $('eHp'), eType: $('eType'), eHpNum: $('eHpNum'),
+  pName: $('pName'), pLv: $('pLv'), pHp: $('pHp'), pXp: $('pXp'), pType: $('pType'), pHpNum: $('pHpNum'),
+  titleSecret: $('titleSecret'),
   partyScr: $('partyScr'), partyList: $('partyList'),
   dexScr: $('dexScr'), dexList: $('dexList'), dexInfo: $('dexInfo'),
   pauseScr: $('pauseScr'), pauseMenu: $('pauseMenu'),
@@ -16,6 +18,15 @@ export const ui = {
   flash: $('flash'), fade: $('fade'),
   bigText: $('bigText'), bigTextInner: $('bigTextInner'),
 };
+
+
+function paintTypeChip(el, type) {
+  const c = TYPE_COLORS[type] || 0xaaaaaa;
+  const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  el.style.background = '#' + c.toString(16).padStart(6, '0');
+  el.style.color = lum < 0.48 ? '#f4f0dc' : '#101018';
+}
 
 // ---------- generic keyboard/click menu ----------
 export class Menu {
@@ -29,19 +40,48 @@ export class Menu {
     this.nodes = this.items.map((it, i) => {
       const d = document.createElement('div');
       d.className = cls + (i === this.idx ? ' sel' : '');
-      d.textContent = it.label;
+      const label = document.createElement('span');
+      label.textContent = it.label;
+      d.appendChild(label);
+      if (it.type) {
+        const chip = document.createElement('span');
+        chip.className = 'typechip move-type';
+        chip.textContent = it.type;
+        paintTypeChip(chip, it.type);
+        d.appendChild(chip);
+      }
       if (it.disabled) d.style.opacity = 0.4;
       d.addEventListener('click', () => { this.idx = i; this.paint(cls); this.choose(); });
       this.el.appendChild(d);
       return d;
     });
-    this.el.style.display = 'block';
+    this.el.style.display = this.el.id === 'menu' ? 'grid' : 'block';
   }
   paint(cls) { this.nodes.forEach((n, i) => n.classList.toggle('sel', i === this.idx)); }
   handleKey(code) {
-    if (code === 'ArrowUp' || code === 'KeyW') { this.idx = (this.idx - 1 + this.items.length) % this.items.length; sfx('blip'); this.paint('opt'); }
-    else if (code === 'ArrowDown' || code === 'KeyS') { this.idx = (this.idx + 1) % this.items.length; sfx('blip'); this.paint('opt'); }
-    else if (code === 'Enter' || code === 'KeyZ' || code === 'Space') this.choose();
+    let moved = false;
+    if (this.el.id === 'menu') {
+      const cols = 2, len = this.items.length, row = Math.floor(this.idx / cols), col = this.idx % cols;
+      if (code === 'ArrowUp' || code === 'KeyW') {
+        const r = (row - 1 + Math.ceil(len / cols)) % Math.ceil(len / cols);
+        const next = Math.min(len - 1, r * cols + col);
+        moved = next !== this.idx; this.idx = next;
+      } else if (code === 'ArrowDown' || code === 'KeyS') {
+        const r = (row + 1) % Math.ceil(len / cols);
+        const next = Math.min(len - 1, r * cols + col);
+        moved = next !== this.idx; this.idx = next;
+      } else if (code === 'ArrowLeft' || code === 'KeyA') {
+        if (col === 1) { this.idx--; moved = true; }
+      } else if (code === 'ArrowRight' || code === 'KeyD') {
+        if (col === 0 && this.idx + 1 < len && Math.floor((this.idx + 1) / cols) === row) { this.idx++; moved = true; }
+      }
+    } else if (code === 'ArrowUp' || code === 'KeyW') {
+      this.idx = (this.idx - 1 + this.items.length) % this.items.length; moved = true;
+    } else if (code === 'ArrowDown' || code === 'KeyS') {
+      this.idx = (this.idx + 1) % this.items.length; moved = true;
+    }
+    if (moved) { sfx('blip'); this.paint('opt'); return true; }
+    if (code === 'Enter' || code === 'KeyZ' || code === 'Space') this.choose();
     else if ((code === 'KeyX' || code === 'Escape') && this.onCancel) this.onCancel();
     else return false;
     return true;
@@ -59,19 +99,41 @@ export class Menu {
 // dialog(lines, cb): lines = [{who,text}] or strings; a line may have {choices:[...]}
 export function dialog(lines, cb) {
   const q = [...lines];
-  let choiceMenu = null;
+  let choiceMenu = null, typeTimer = null, typing = false, fullText = '', pendingChoices = null;
   ui.dlg.style.display = 'block';
   const api = {
     choice: -1,
     handleKey(code) {
       if (choiceMenu) { choiceMenu.handleKey(code); return true; }
-      if (code === 'Enter' || code === 'KeyZ' || code === 'Space') next();
+      if (code === 'Enter' || code === 'KeyZ' || code === 'Space') {
+        if (typing) finishType();
+        else next();
+      }
       return true;
     }
   };
+  function finishType() {
+    if (typeTimer) clearInterval(typeTimer);
+    typeTimer = null; typing = false;
+    ui.dlgText.textContent = fullText;
+    if (pendingChoices) showChoices(pendingChoices);
+  }
+  function showChoices(choices) {
+    pendingChoices = null;
+    ui.dlgChoice.innerHTML = '';
+    choiceMenu = new Menu(ui.dlgChoice, choices.map((c, i) => ({ label: c, value: i })), {
+      onSelect: v => {
+        api.choice = v;
+        ui.dlgChoice.style.display = 'none';
+        choiceMenu = null;
+        next();
+      },
+    });
+  }
   function next() {
     const cur = q.shift();
     if (!cur) {
+      if (typeTimer) clearInterval(typeTimer);
       ui.dlg.style.display = 'none'; ui.dlgChoice.style.display = 'none';
       const c = cb; cb = null;
       c && c(api.choice);
@@ -80,19 +142,19 @@ export function dialog(lines, cb) {
     const line = typeof cur === 'string' ? { text: cur } : cur;
     ui.dlgWho.textContent = line.who || '';
     ui.dlgWho.style.display = line.who ? 'block' : 'none';
-    ui.dlgText.textContent = line.text;
+    fullText = line.text;
+    ui.dlgText.textContent = '';
+    ui.dlgChoice.style.display = 'none';
+    pendingChoices = line.choices || null;
+    typing = true;
+    let i = 0;
     sfx('blip');
-    if (line.choices) {
-      ui.dlgChoice.innerHTML = '';
-      choiceMenu = new Menu(ui.dlgChoice, line.choices.map((c, i) => ({ label: c, value: i })), {
-        onSelect: v => {
-          api.choice = v;
-          ui.dlgChoice.style.display = 'none';
-          choiceMenu = null;
-          next();
-        },
-      });
-    }
+    typeTimer = setInterval(() => {
+      i += 2;
+      ui.dlgText.textContent = fullText.slice(0, i);
+      if (i % 8 === 0) sfx('blip');
+      if (i >= fullText.length) finishType();
+    }, 24);
   }
   next();
   return api;
@@ -116,6 +178,21 @@ export function setHp(el, cur, max) {
   const p = Math.max(0, cur / max * 100);
   el.style.width = p + '%';
   el.className = p < 20 ? 'crit' : p < 50 ? 'low' : '';
+  const num = $(el.id + 'Num');
+  if (num) num.textContent = `${Math.max(0, cur)}/${max}`;
+}
+export function setTypeChip(el, type) {
+  el.textContent = TYPE_NAMES[type] || type;
+  paintTypeChip(el, type);
+}
+export function floatText(text, x, y, cls = '') {
+  const d = document.createElement('div');
+  d.className = 'dmgfloat' + (cls ? ' ' + cls : '');
+  d.textContent = text;
+  d.style.left = (x * 100) + '%';
+  d.style.top = (y * 100) + '%';
+  ui.fxLayer.appendChild(d);
+  setTimeout(() => d.remove(), 900);
 }
 import { xpFor } from './species.js';
 export function setXp(m) {

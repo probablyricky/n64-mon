@@ -292,7 +292,8 @@ export function buildWorld(scene) {
   });
   npc(14, 70, {
     name: 'KID PIXEL', look: { shirt: 0xf0d040, pants: 0x3048a8, hat: 'cap', hatColor: 0x38a038 }, wander: 3,
-    lines: [{ who: 'KID PIXEL', text: 'I saw a GOLDEN mon once! Dad says I was lying.\nHe lies about mom\'s "friend" Gerald too, so who knows.' }],
+    lines: [{ who: 'KID PIXEL', text: 'I saw a GOLDEN mon once! Dad says I was lying.\nHe lies about mom\'s "friend" Gerald too, so who knows.' },
+      { text: 'Wanna know a cheat? Up up, down down, left right, left right, B A.\nDo it on the title screen. Or don\'t. I\'m not your dad.' }],
   });
   const prof = npc(0, 62, {
     name: 'PROF. MAPLE', look: { shirt: 0xf0f0f0, pants: 0x585858, hat: 'hair', hair: 0xd8d8d8 },
@@ -321,6 +322,7 @@ export function buildWorld(scene) {
   tree(-16, 48); tree(-18, 40); tree(16, 44); tree(18, 38); tree(-16, 32);
   flower(-6, 46); flower(7, 40); flower(-12, 42); flower(13, 48);
   item(-13, 45, 'potion'); item(12, 37, 'potion');
+  item(19, 74, 'token');
 
   trainer(-4, 40, {
     id: 't-joel', name: 'YOUNGSTER JOEL', face: Math.PI,
@@ -612,6 +614,7 @@ export function buildWorld(scene) {
   grassZone(-54, -40, 4.5, 'grave', 19, 26, true);
   grassZone(-50, -27, 4, 'grave', 18, 24, true);
   sign(-36, -26, 'GRIM GRAVEYARD\nHere lie trainers who ran from battle.\nAnd everyone else, eventually.');
+  item(-61, -46, 'token');
   npc(-48, -22, {
     name: 'MOURNER VELMA', look: { shirt: 0x383848, pants: 0x282828, hat: 'hair', hair: 0x585858 },
     lines: [{ who: 'MOURNER VELMA', text: 'My husband loved ghost mons. Now one lives in his grave.\nHonestly? He\'d think that\'s the coolest shit ever.' },
@@ -649,7 +652,7 @@ export function buildWorld(scene) {
     pre: [{ who: 'EXPLORER DOT', text: 'Nobody passes into the deep cave without a fight!\nIt\'s tradition. I made it up. FIGHT.' }],
     post: [{ who: 'EXPLORER DOT', text: 'Tradition upheld. Go on, the deep one is... deep.' }],
   });
-  item(60, -38, 'potion');
+  item(60, -38, 'potion'); item(57, -44, 'token');
 
   // ============================================================
   //  VICTORY ROAD + STADIUM  z -62..-78
@@ -691,6 +694,41 @@ export function buildWorld(scene) {
   tree(24, 64, true); tree(34, 64, true); tree(28, 67, true); tree(32, 67, true);
   grassZone(29, 61, 3.5, 'glitch', 40, 50, true);
   sign(25, 61.5, 'UNMARKED GROVE\nThe trees here grow wrong. The air hums.\nSomething that should not be... is.');
+  // token shrine: three minor secrets combine into one stranger secret
+  {
+    const shrine = new THREE.Group();
+    for (const [x, z] of [[-0.55, 0], [0.55, 0], [0, -0.55], [0, 0.55]]) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.9, 0.22), lamT(stoneTex));
+      p.position.set(x, 0.45, z); shrine.add(p);
+    }
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), lam(0xf0d040, { emissive: 0xf0a028, emissiveIntensity: 0.5 }));
+    gem.position.y = 1.25;
+    shrine.add(gem);
+    shrine.position.set(29, 0, 64.2);
+    scene.add(shrine); S(29, 64.2, 0.7);
+    W.anim.push({ obj: gem, fn: t => { gem.rotation.y = t * 1.8; gem.position.y = 1.25 + Math.sin(t * 2.6) * 0.08; } });
+  }
+  const tokenCount = g => g.itemsTaken.filter(k => k.startsWith('token')).length;
+  trig('token-hint', 29, 63.2, 2.1, g => tokenCount(g) < 3 && !g.flags.tokenHint,
+    api => {
+      api.gs.flags.tokenHint = true;
+      api.say([{ text: 'A stone shrine hums under the static.\nThree empty sockets. Three missing lights.' },
+        { text: 'Something golden is hidden in MOSSTOWN, the deep graves,\nand the back of the howling cave.' }]);
+    });
+  trig('token-shrine', 29, 63.2, 2.1, g => tokenCount(g) >= 3 && !g.flags.goldenShrine,
+    api => {
+      api.say([{ text: 'The OLD TOKENS burn in your pocket.\nThe shrine opens like an eye.' },
+        { text: 'Static folds into fur. Something impossible and golden\nsteps out of the trees.' }], () => {
+        api.battle({
+          kind: 'wild', enemyTeam: [{ id: 145, lv: 24, shiny: true }],
+          bg: 'glitch', canCatch: true, canRun: true,
+          onEnd: res => {
+            if (res === 'lose') return api.blackout();
+            if (res === 'caught') api.gs.flags.goldenShrine = true;
+          },
+        });
+      });
+    });
 
   // ============================================================
   //  LEGENDARY LAIRS (spawn post-game)
