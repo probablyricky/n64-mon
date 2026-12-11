@@ -130,12 +130,13 @@ function despawnLegend(spot) {
 // ============================================================
 // dialog that always restores state correctly: after cb, if nothing else
 // took over (new dialog/battle/screen), return to explore.
+let dialogEndAt = 0;
 function say2(lines, cb) {
   state = 'dialog';
   const h = dialog(lines, v => {
     if (stateObj === h) stateObj = null;
     cb && cb(v);
-    if (stateObj === null && state === 'dialog') state = 'explore';
+    if (stateObj === null && state === 'dialog') { state = 'explore'; dialogEndAt = performance.now(); }
   });
   stateObj = h;
   return h;
@@ -206,6 +207,8 @@ function intro() {
 
 function chooseStarter() {
   W.pedBalls.forEach(b => b.visible = true);
+  cam.position.set(4.2, 3.4, 65.2);
+  cam.lookAt(0, 0.7, 59.5);
   const sps = [SPECIES[STARTERS.FIR], SPECIES[STARTERS.WTR], SPECIES[STARTERS.GRS]];
   say2([
     { who: 'PROF. MAPLE', text: 'Three MON BALLs. Three futures.\nWho\'s it gonna be?', choices: sps.map(s => `${s.name} (${TYPE_NAMES[s.type]})`) },
@@ -217,6 +220,7 @@ function chooseStarter() {
     rebuildBuddy(); updateHud(); save();
     W.pedBalls.forEach(b => b.visible = false);
     gs.flags.starter = true;
+    snapCamera();
     rivalArrives(sp.id);
   });
 }
@@ -880,7 +884,7 @@ addEventListener('keydown', e => {
     if (stateObj.handleKey(e.code)) return;
   }
   if (state === 'explore') {
-    if (e.code === 'Enter' || e.code === 'Escape') openPause();
+    if ((e.code === 'Enter' || e.code === 'Escape') && performance.now() - dialogEndAt > 280) openPause();
     else if (e.code === 'KeyZ' || e.code === 'Space') {
       const tr = nearestTrainer();
       if (tr) return engageTrainer(tr);
