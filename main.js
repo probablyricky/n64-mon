@@ -54,11 +54,33 @@ let stateObj = null; // menu/dialog/battle/screen controller
 
 // ---------- boot logo ----------
 const bootScene = new THREE.Scene();
-bootScene.background = new THREE.Color(0x000000);
+bootScene.background = new THREE.Color(0x182848);
+bootScene.fog = new THREE.Fog(0x182848, 9, 24);
 const bootCam = new THREE.PerspectiveCamera(50, IW / IH, 0.1, 50);
-bootCam.position.set(0, 0, 9);
-bootScene.add(new THREE.AmbientLight(0xffffff, 0.5));
+bootCam.position.set(0, 0.8, 9);
+bootCam.lookAt(0, 0.4, 0);
+bootScene.add(new THREE.AmbientLight(0xffffff, 0.55));
 const bl = new THREE.DirectionalLight(0xffffff, 1.4); bl.position.set(3, 6, 8); bootScene.add(bl);
+{
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(9, 24), lam(0x2c8838));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = -1.25; bootScene.add(ground);
+  for (const [x, z, h, c] of [[-5.5, -6, 2.6, 0x284858], [0, -7, 3.2, 0x203c4c], [5.5, -6, 2.5, 0x284858]]) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(2.7, h, 5), lam(c));
+    m.position.set(x, h / 2 - 1.25, z); bootScene.add(m);
+  }
+  for (const x of [-4.4, 4.4]) {
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.8, 5), lam(0x684828));
+    trunk.position.set(x, -0.85, -2.8);
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.6, 6), lam(0x246828));
+    top.position.set(x, 0.2, -2.8);
+    bootScene.add(trunk, top);
+  }
+  for (let i = 0; i < 18; i++) {
+    const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.035 + (i % 3) * 0.012), new THREE.MeshBasicMaterial({ color: i % 4 ? 0xf0e8c8 : 0x68c8f0 }));
+    st.position.set(-5 + (i * 0.61) % 10, 1.5 + (i % 5) * 0.55, -5 - (i % 3));
+    bootScene.add(st);
+  }
+}
 const logo = new THREE.Group();
 {
   // chunky N from colored blocks — an homage, not the real thing
@@ -75,9 +97,19 @@ const logo = new THREE.Group();
     b.position.set(x, y, 0);
     logo.add(b);
   });
-  logo.scale.setScalar(0.8);
+  logo.scale.setScalar(0.58);
+  logo.position.y = 1.55;
 }
 bootScene.add(logo);
+const titleMons = [];
+for (const [id, x, z, sc] of [[3, -3.0, 1.1, 0.8], [6, 0, 1.7, 0.74], [9, 3.0, 1.1, 0.8]]) {
+  const mon = buildMon(SPECIES[id]);
+  mon.position.set(x, -1.22, z);
+  mon.scale.multiplyScalar(sc);
+  mon.rotation.y = x * -0.12;
+  bootScene.add(mon);
+  titleMons.push(mon);
+}
 let bootT = 0;
 
 // ---------- explore scene ----------
@@ -130,12 +162,13 @@ function despawnLegend(spot) {
 // ============================================================
 // dialog that always restores state correctly: after cb, if nothing else
 // took over (new dialog/battle/screen), return to explore.
+let dialogEndAt = 0;
 function say2(lines, cb) {
   state = 'dialog';
   const h = dialog(lines, v => {
     if (stateObj === h) stateObj = null;
     cb && cb(v);
-    if (stateObj === null && state === 'dialog') state = 'explore';
+    if (stateObj === null && state === 'dialog') { state = 'explore'; dialogEndAt = performance.now(); }
   });
   stateObj = h;
   return h;
@@ -148,6 +181,7 @@ const api = {
   battle: opts => startBattle(opts),
   rival(lv, pre, post, flag) { rivalFight(lv, pre, post, flag); },
   heal() { healParty(); sfx('heal'); },
+  blackout() { blackout(); },
 };
 
 function rivalFight(lv, pre, post, flag) {
@@ -186,6 +220,8 @@ function intro() {
   playSong('town');
   fade(true, () => {
     player.position.set(0, 0, 64);
+    player.rotation.y = Math.PI;
+    snapCamera();
     fade(false);
     say2([
       { who: 'PROF. MAPLE', text: 'Ah! You must be the new kid.\nName\'s MAPLE. I study MON — little bastards that live in your pocket.' },
@@ -203,6 +239,8 @@ function intro() {
 
 function chooseStarter() {
   W.pedBalls.forEach(b => b.visible = true);
+  cam.position.set(4.2, 3.4, 65.2);
+  cam.lookAt(0, 0.7, 59.5);
   const sps = [SPECIES[STARTERS.FIR], SPECIES[STARTERS.WTR], SPECIES[STARTERS.GRS]];
   say2([
     { who: 'PROF. MAPLE', text: 'Three MON BALLs. Three futures.\nWho\'s it gonna be?', choices: sps.map(s => `${s.name} (${TYPE_NAMES[s.type]})`) },
@@ -214,6 +252,7 @@ function chooseStarter() {
     rebuildBuddy(); updateHud(); save();
     W.pedBalls.forEach(b => b.visible = false);
     gs.flags.starter = true;
+    snapCamera();
     rivalArrives(sp.id);
   });
 }
@@ -245,8 +284,8 @@ function rivalArrives(starterId) {
         scene.remove(b);
         startBattle({
           kind: 'trainer', enemyName: 'RIVAL BLAYZE',
-          enemyTeam: [{ id: COUNTER[starterId], lv: 5 }],
-          canCatch: false, canRun: false,
+          enemyTeam: [{ id: COUNTER[starterId], lv: 3 }],
+          canCatch: false, canRun: false, enemyMoveIdx: 0,
           onEnd: res => {
             if (res === 'lose') return blackout();
             say2([
@@ -493,6 +532,14 @@ const keys = {};
 let walkT = 0, grassT = 0, encCooldown = 0, e4cd = 0;
 const camTarget = new THREE.Vector3();
 
+function snapCamera() {
+  cam.position.set(
+    player.position.x - Math.sin(player.rotation.y) * 4.4,
+    4.6,
+    player.position.z - Math.cos(player.rotation.y) * 4.4);
+  cam.lookAt(player.position.x, 1.4, player.position.z);
+}
+
 function moveWithCollision(pos, dx, dz, rad = 0.45) {
   let nx = pos.x + dx, nz = pos.z + dz;
   for (const s of W.solids) {
@@ -534,6 +581,8 @@ function animMon(ud, t, seed = 0) {
 const camFwd = new THREE.Vector3(), camRight = new THREE.Vector3(), moveVec = new THREE.Vector3(), lastDir = new THREE.Vector3(0, 0, 1);
 let moveSpd = 0; // eases in/out so walking has weight, not instant velocity
 function updateExplore(dt, t) {
+  drawMinimap();
+  updateLocationBanner();
   const ix = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   const iz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
   const moving = ix || iz;
@@ -667,6 +716,11 @@ function updateExplore(dt, t) {
       it.taken = true; scene.remove(it.obj);
       gs.itemsTaken.push(it.kind + it.x + it.z);
       if (it.kind === 'potion') { gs.potions++; sfx('heal'); api.say([{ text: `Found a POTION! (${gs.potions} total)` }]); }
+      else if (it.kind === 'token') {
+        const n = gs.itemsTaken.filter(k => k.startsWith('token')).length;
+        sfx('badge');
+        api.say([{ text: `Found an OLD TOKEN! (${n}/3)\nIt hums with a wrong, golden light.` }]);
+      }
       save();
     }
   }
@@ -771,7 +825,8 @@ function wildEncounter(zone) {
 }
 
 function wildBattle(id, lv) {
-  const shiny = Math.random() < 1 / 64;
+  const shinyCharmed = gs.flags.shinyCharm || localStorage.getItem('mon64_shiny_charm') === '1';
+  const shiny = Math.random() < (shinyCharmed ? 1 / 16 : 1 / 64);
   startBattle({
     kind: 'wild', enemyTeam: [{ id, lv, shiny }],
     onEnd: res => { if (res === 'lose') blackout(); },
@@ -781,6 +836,82 @@ function wildBattle(id, lv) {
 // ============================================================
 //  HUD / MENUS
 // ============================================================
+
+function drawMinimap() {
+  const c = ui.minimap;
+  if (!c) return;
+  const g = c.getContext('2d'), w = c.width, h = c.height;
+  const mx = x => (x + 88) / 176 * w;
+  const mz = z => (z + 88) / 176 * h;
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = '#245c30'; g.fillRect(0, 0, w, h);
+  // broad regions, stylized rather than collision-exact
+  g.fillStyle = '#183d24'; g.fillRect(mx(24), mz(40), mx(66) - mx(24), mz(64) - mz(40));
+  g.fillStyle = '#374030'; g.fillRect(mx(-66), mz(-50), mx(-29) - mx(-66), mz(-19) - mz(-50));
+  g.fillStyle = '#2c2c38'; g.fillRect(mx(30), mz(-50), mx(66) - mx(30), mz(-19) - mz(-50));
+  g.fillStyle = '#3a4c68'; g.fillRect(mx(-7), mz(-78), mx(8) - mx(-7), mz(-61) - mz(-78));
+  // water pond and river hints
+  g.fillStyle = '#2878b8';
+  g.beginPath(); g.ellipse(mx(39), mz(52), 7, 5, 0, 0, Math.PI * 2); g.fill();
+  g.fillRect(mx(50), mz(9), 4, mz(38) - mz(9));
+  // routes
+  g.strokeStyle = '#9a7848'; g.lineWidth = 5; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(mx(0), mz(66)); g.lineTo(mx(0), mz(-66)); g.stroke();
+  g.beginPath(); g.moveTo(mx(0), mz(30)); g.lineTo(mx(-46), mz(24)); g.stroke();
+  g.beginPath(); g.moveTo(mx(0), mz(30)); g.lineTo(mx(46), mz(24)); g.stroke();
+  g.beginPath(); g.moveTo(mx(0), mz(-24)); g.lineTo(mx(-46), mz(-34)); g.stroke();
+  g.beginPath(); g.moveTo(mx(0), mz(-24)); g.lineTo(mx(48), mz(-34)); g.stroke();
+  // settlements
+  for (const [x1, z1, x2, z2, col] of [
+    [-11, 56, 11, 77, '#c8b088'], [-63, 12, -28, 34, '#a89070'], [28, 12, 63, 34, '#a89070'], [-16, -29, 16, -16, '#a89070'],
+  ]) {
+    g.fillStyle = col; g.fillRect(mx(x1), mz(z1), mx(x2) - mx(x1), mz(z2) - mz(z1));
+  }
+  // gyms/stadium/secret grove markers
+  for (const [x, z, col] of [[-42, 22, '#e05050'], [40, 21, '#e05050'], [10, -23.5, '#e05050'], [0, -68, '#f0d040']]) {
+    g.fillStyle = col; g.fillRect(mx(x) - 2, mz(z) - 2, 4, 4);
+  }
+  // border grid lines give it a chunky map feel
+  g.strokeStyle = 'rgba(8,16,24,.45)'; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const p = i * w / 4;
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, h); g.stroke();
+    g.beginPath(); g.moveTo(0, p); g.lineTo(w, p); g.stroke();
+  }
+  // player marker
+  const px = mx(player.position.x), pz = mz(player.position.z);
+  g.fillStyle = '#f8f8f8'; g.fillRect(px - 3, pz - 3, 7, 7);
+  g.fillStyle = '#f03838'; g.fillRect(px - 2, pz - 2, 5, 5);
+}
+
+
+let shownLocation = '', locBannerTimer = null;
+function locationNameAt(x, z) {
+  if (x >= 24 && x <= 34 && z >= 56 && z <= 66) return '???';
+  if (Math.abs(x) < 14 && z >= 55 && z <= 78) return 'MOSSTOWN';
+  if (x >= 24 && z >= 40 && z <= 64) return 'VELD FOREST';
+  if (x >= -14 && x <= 14 && z >= 30 && z < 55) return 'ROUTE 1';
+  if (x < -25 && z >= 10 && z <= 36) return 'RUSTPORT CITY';
+  if (x > 25 && z >= 10 && z <= 36) return 'BRINEHOLLOW';
+  if (Math.abs(x) < 15 && z >= -14 && z < 30) return 'ROUTE 3';
+  if (Math.abs(x) < 19 && z >= -31 && z < -14) return 'VOLTA CITY';
+  if (x < -29 && z >= -51 && z < -19) return 'GRIM GRAVEYARD';
+  if (x > 29 && z >= -51 && z < -19) return 'HOWLING CAVERN';
+  if (Math.abs(x) < 14 && z >= -62 && z < -31) return 'VICTORY ROAD';
+  if (Math.abs(x) < 14 && z < -62) return 'GRAND STADIUM';
+  return '';
+}
+function updateLocationBanner() {
+  const name = locationNameAt(player.position.x, player.position.z);
+  if (name === shownLocation) return;
+  shownLocation = name;
+  if (!name) { ui.locBanner.classList.remove('show'); return; }
+  ui.locBanner.textContent = name;
+  ui.locBanner.classList.add('show');
+  clearTimeout(locBannerTimer);
+  locBannerTimer = setTimeout(() => ui.locBanner.classList.remove('show'), 2100);
+}
+
 function updateHud() {
   const lead = gs.party[0];
   ui.hudLead.textContent = lead ? `${monName(lead)} Lv${lead.lv} · ${gs.dex.size}/150` : 'NO MON';
@@ -832,11 +963,27 @@ function openPause() {
   stateObj = m;
 }
 
+
+// hidden title-screen cheat: classic Konami sequence unlocks better shiny odds
+const KONAMI = ['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','KeyB','KeyA'];
+let konamiIdx = 0;
+function checkKonami(code) {
+  if (state !== 'title') { konamiIdx = 0; return; }
+  konamiIdx = code === KONAMI[konamiIdx] ? konamiIdx + 1 : (code === KONAMI[0] ? 1 : 0);
+  if (konamiIdx !== KONAMI.length) return;
+  konamiIdx = 0;
+  localStorage.setItem('mon64_shiny_charm', '1');
+  if (gs) gs.flags.shinyCharm = true;
+  ui.titleSecret.textContent = 'SECRET FOUND: GOLDEN CHARM · SHINIES x4';
+  sfx('levelup');
+}
+
 // ============================================================
 //  INPUT
 // ============================================================
 addEventListener('keydown', e => {
   keys[e.code] = true;
+  checkKonami(e.code);
   audioOn();
   if (e.code === 'KeyM' && state !== 'battle') { setMuted(!isMuted()); if (!isMuted()) updateMusic(); }
   if (state === 'boot') { if (bootT > 1.2) toTitle(); return; }
@@ -847,7 +994,7 @@ addEventListener('keydown', e => {
     if (stateObj.handleKey(e.code)) return;
   }
   if (state === 'explore') {
-    if (e.code === 'Enter' || e.code === 'Escape') openPause();
+    if ((e.code === 'Enter' || e.code === 'Escape') && performance.now() - dialogEndAt > 280) openPause();
     else if (e.code === 'KeyZ' || e.code === 'Space') {
       const tr = nearestTrainer();
       if (tr) return engageTrainer(tr);
@@ -864,6 +1011,7 @@ addEventListener('keyup', e => keys[e.code] = false);
 function toTitle() {
   state = 'title';
   ui.title.style.display = 'flex';
+  ui.titleSecret.textContent = localStorage.getItem('mon64_shiny_charm') === '1' ? 'GOLDEN CHARM ACTIVE' : '';
   playSong('title');
   const hasSave = !!load();
   const items = [
@@ -876,6 +1024,8 @@ function toTitle() {
       if (v === 'cont') {
         gs = load();
         player.position.set(gs.pos.x, 0, gs.pos.z);
+        player.rotation.y = Math.PI;
+        snapCamera();
         rebuildBuddy(); updateHud();
         ui.hud.style.display = 'block';
         restoreTakenItems();
@@ -910,13 +1060,15 @@ function loop() {
     bootT += dt;
     logo.rotation.y += dt * 1.6;
     logo.rotation.x = Math.sin(bootT * 0.8) * 0.15;
-    logo.position.y = Math.sin(bootT * 1.2) * 0.1;
+    logo.position.y = 1.55 + Math.sin(bootT * 1.2) * 0.08;
     renderer.render(bootScene, bootCam);
     if (bootT > 4.2) toTitle();
     return;
   }
   if (state === 'title') {
     logo.rotation.y += dt * 0.7;
+    logo.position.y = 1.55 + Math.sin(t * 1.2) * 0.06;
+    titleMons.forEach((m, i) => { m.position.y = -1.22 + Math.abs(Math.sin(t * 2.4 + i)) * 0.08; m.rotation.y += dt * 0.12 * (i - 1); });
     renderer.render(bootScene, bootCam);
     return;
   }
@@ -959,6 +1111,7 @@ window.__DBG = {
   setFlags(f) { Object.assign(gs.flags, f); },
   setBadges(n) { gs.badges = n; updateHud(); },
   wildBattle, startBattle, api, heal: healParty, save,
+  forceNewGame() { gs = freshGame(); player.position.set(0, 0, 64); player.rotation.y = Math.PI; snapCamera(); ui.title.style.display = 'none'; ui.dlg.style.display = 'none'; ui.dlgChoice.style.display = 'none'; state = 'explore'; ui.hud.style.display = 'block'; updateHud(); },
   engage(id) { const t = W.trainers.find(t => t.trainer.id === id); if (t) engageTrainer(t); },
   spawnMon(id, x, z, shiny = false) { const m = buildMon(SPECIES[id], shiny); m.position.set(x, 0, z); scene.add(m); return m; },
   SPECIES, W,

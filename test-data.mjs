@@ -1,5 +1,5 @@
 // node data test — validates the bestiary without a browser
-import { SPECIES, TYPES, CHART, typeMult, movesFor, habitatOf, statAt, makeMon, monStats, xpFor, MOVES, MOVES2 } from './species.js';
+import { SPECIES, TYPES, CHART, typeMult, movesFor, habitatOf, statAt, makeMon, monStats, monBattleStats, furyProfile, archetypeOf, ARCHETYPES, xpFor, MOVES, MOVES2 } from './species.js';
 
 let fail = 0;
 const ok = (cond, msg) => { if (!cond) { fail++; console.log('FAIL:', msg); } };
@@ -14,6 +14,7 @@ for (const sp of SPECIES) {
     ok(!names.has(sp.name), `dup name ${sp.name}`); names.add(sp.name);
   }
   ok(TYPES.includes(sp.type), `bad type ${sp.type} on ${sp.name}`);
+  ok(ARCHETYPES.includes(archetypeOf(sp)), `bad archetype on ${sp.name}`);
   for (const k of ['hp','atk','def','spd']) ok(sp.base[k] > 0, `bad stat ${k} on ${sp.name}`);
   ok(sp.catchRate > 0 && sp.catchRate <= 1, `bad catchRate on ${sp.name}`);
   const mv = movesFor(sp);
@@ -53,6 +54,20 @@ ok(m.hp === statAt(SPECIES[0].base.hp, 5) && m.hp > 0, 'makeMon hp');
 const s = monStats(m);
 ok(s.atk > 0 && s.def > 0 && s.spd > 0, 'monStats positive');
 ok(xpFor(10) > xpFor(5), 'xp curve increasing');
+
+// Endangered Fury profiles scale upward with rarity
+const commonFury = furyProfile(SPECIES[0]);
+const rareFury = furyProfile(SPECIES[2]);
+const legendFury = furyProfile(SPECIES[146]);
+ok(commonFury.threshold < rareFury.threshold, 'rare fury triggers earlier');
+ok(rareFury.atk < legendFury.atk, 'legendary/endangered fury is stronger');
+const fm = makeMon(2, 20);
+fm.fury = true;
+ok(monBattleStats(fm).atk > monStats(fm).atk, 'fury boosts attack');
+ok(monBattleStats(fm).def < monStats(fm).def, 'fury lowers defense');
+const lowDefMon = makeMon(15, 1);
+lowDefMon.fury = true;
+ok(monBattleStats(lowDefMon).def < monStats(lowDefMon).def, 'fury lowers low defense');
 
 // simulate a battle exchange to sanity check damage range
 function dmg(atk, def, mult) { return Math.max(1, Math.round(atk * mult * (30 / (30 + def)) * 1)); }

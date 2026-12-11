@@ -17,6 +17,19 @@ export const TYPE_NAMES = {
   NRM:'NORMAL', FIR:'FIRE', WTR:'WATER', GRS:'GRASS', ELE:'ELECTRIC', ROC:'ROCK',
   GND:'GROUND', FLY:'FLYING', PSY:'PSYCHIC', BUG:'BUG', GHO:'GHOST', DRG:'DRAGON'
 };
+export const TYPE_COLORS = {
+  NRM: 0xc8b898, FIR: 0xf07838, WTR: 0x58a8e8, GRS: 0x78c858, ELE: 0xf0d040, ROC: 0xa89878,
+  GND: 0xd0a050, FLY: 0xa8c8e8, PSY: 0xe878b8, BUG: 0xa8c048, GHO: 0x8878c8, DRG: 0x7868e0,
+};
+
+export const ARCHETYPES = ['cute', 'tough', 'weird'];
+const TYPE_ARCHETYPE = {
+  NRM: 'cute', WTR: 'cute', GRS: 'cute', FLY: 'cute',
+  FIR: 'tough', ROC: 'tough', GND: 'tough', DRG: 'tough',
+  ELE: 'weird', PSY: 'weird', BUG: 'weird', GHO: 'weird',
+};
+export function archetypeForType(type) { return TYPE_ARCHETYPE[type] || 'cute'; }
+export function archetypeOf(sp) { return sp.archetype || archetypeForType(sp.type); }
 
 // attacking type -> defending types multiplier
 export const CHART = {
@@ -44,7 +57,7 @@ export function typeMult(atkType, defType) {
 
 // per-type signature moves (every mon also knows TACKLE)
 export const MOVES = {
-  TACKLE: { name: 'TACKLE',    type: 'NRM', pow: 5 },
+  TACKLE: { name: 'TACKLE',    type: 'NRM', pow: 7 },
   NRM: { name: 'SLAM',         type: 'NRM', pow: 7 },
   FIR: { name: 'EMBER SPIT',   type: 'FIR', pow: 7 },
   WTR: { name: 'BUBBLE SHOT',  type: 'WTR', pow: 7 },
@@ -181,6 +194,7 @@ function makeSpecies(id, rnd) {
     spd: Math.round((5 + rnd() * 9) * st),
   };
 
+  const archetype = archetypeForType(type);
   const params = {
     body, col: pal[0], col2: pal[1],
     legs: body === 'quad' ? 4 : (body === 'worm' || body === 'fish' || body === 'serpent' ? 0 : (rnd() < 0.8 ? 2 : 4)),
@@ -192,19 +206,39 @@ function makeSpecies(id, rnd) {
     extras: [],
     belly: rnd() < 0.5,
   };
-  // type-flavored extras
+
+  // Archetypes keep procedural species visually coherent instead of randomly cluttered.
+  if (archetype === 'cute') {
+    params.eyeStyle = rnd() < 0.85 ? 'round' : 'dot';
+    params.eyes = 2;
+    params.ears = ['cone','long','fin','double','none'][Math.floor(rnd() * 5)];
+    params.tail = ['poof','cone','fin'][Math.floor(rnd() * 3)];
+    params.belly = true;
+  } else if (archetype === 'tough') {
+    params.eyeStyle = rnd() < 0.85 ? 'angry' : 'dot';
+    params.ears = ['horn','fin','none','double'][Math.floor(rnd() * 4)];
+    params.tail = ['long','cone','fin'][Math.floor(rnd() * 3)];
+    params.belly = rnd() < 0.25;
+    if (body === 'quad') params.legs = 4;
+  } else {
+    params.eyes = rnd() < 0.25 ? 1 : 2;
+    params.eyeStyle = rnd() < 0.55 ? 'dot' : (rnd() < 0.7 ? 'round' : 'angry');
+    params.ears = ['none','fin','horn','long'][Math.floor(rnd() * 4)];
+    params.tail = ['none','long','poof'][Math.floor(rnd() * 3)];
+    params.belly = rnd() < 0.3;
+  }
+
+  // type-flavored extras, constrained by archetype so silhouettes stay readable
   if (type === 'FIR' && rnd() < 0.7) params.extras.push('flame');
   if (type === 'GRS' && rnd() < 0.7) params.extras.push('leaf');
-  if (type === 'ELE' && rnd() < 0.5) params.extras.push('antenna');
-  if (type === 'ROC' && rnd() < 0.6) params.extras.push('spikes');
-  if (type === 'BUG' && rnd() < 0.7) params.extras.push('antenna');
-  if (type === 'DRG' && rnd() < 0.7) params.extras.push('spikes');
-  if (type === 'GHO' && rnd() < 0.4) params.extras.push('wisps');
-  if (stage === 2 && rnd() < 0.5) params.extras.push('crown');
-  if (stage >= 1 && rnd() < 0.4) params.extras.push('spikes');
+  if ((type === 'ELE' || type === 'BUG') && rnd() < 0.55) params.extras.push('antenna');
+  if ((type === 'ROC' || type === 'DRG' || archetype === 'tough') && rnd() < 0.75) params.extras.push('spikes');
+  if ((type === 'GHO' || archetype === 'weird') && rnd() < 0.45) params.extras.push('wisps');
+  if (stage === 2 && archetype === 'tough' && rnd() < 0.35) params.extras.push('crown');
+  if (stage >= 1 && archetype !== 'cute' && rnd() < 0.3 && !params.extras.includes('spikes')) params.extras.push('spikes');
 
   return {
-    id, line, stage, type, name, base, params,
+    id, line, stage, type, archetype, name, base, params,
     evolvesTo: stage < 2 ? id + 1 : null,
     evoLv: stage === 0 ? 12 + (line % 7) : (stage === 1 ? 26 + (line % 9) : 0),
     catchRate: [0.55, 0.3, 0.12][stage],
@@ -237,14 +271,16 @@ export const SPECIES = [];
   for (const id of [144, 145, 146, 147, 148, 149]) {
     const s = SPECIALS[id], rnd = mulberry(id * 331 + 7);
     const pal = PAL[s.type][Math.floor(rnd() * PAL[s.type].length)];
+    const archetype = { 144: 'weird', 145: 'cute', 146: 'tough', 147: 'weird', 148: 'tough', 149: 'weird' }[id];
     SPECIES.push({
-      id, line: -1, stage: 2, type: s.type, name: SPECIAL_NAMES[id], base: s.base,
+      id, line: -1, stage: 2, type: s.type, archetype, name: SPECIAL_NAMES[id], base: s.base,
       params: {
         body: s.body, col: pal[0], col2: pal[1],
         legs: s.body === 'quad' ? 4 : (s.body === 'serpent' ? 0 : 2),
-        eyes: id === 149 ? 1 : 2, eyeStyle: id === 149 ? 'dot' : 'angry',
-        ears: 'horn', tail: 'long', wings: id === 147, belly: true,
-        extras: id === 149 ? ['glitch'] : ['spikes', 'crown', id === 146 ? 'flame' : id === 147 ? 'wisps' : 'antenna'],
+        eyes: id === 149 ? 1 : 2, eyeStyle: id === 145 ? 'round' : (id === 149 ? 'dot' : 'angry'),
+        ears: id === 145 ? 'long' : (archetype === 'weird' ? 'none' : 'horn'),
+        tail: 'long', wings: id === 147, belly: true,
+        extras: id === 149 ? ['glitch'] : id === 145 ? [] : ['spikes', id === 146 ? 'flame' : id === 147 ? 'wisps' : 'antenna'],
       },
       evolvesTo: null, evoLv: 0,
       catchRate: s.legend ? 0.03 : 0.18,
@@ -299,6 +335,27 @@ export function monStats(m) {
     spd: Math.round(statAt(sp.base.spd, m.lv) * boost),
   };
 }
+
+// Endangered Fury: a risky comeback state. Rarer species trigger earlier and hit harder.
+export function furyProfile(sp) {
+  if (sp.legend || sp.rarity <= 0.02) {
+    return { threshold: 0.35, atk: 1.3, spd: 1.2, def: 0.9, tier: 'endangered' };
+  }
+  if (sp.rarity <= 0.1) {
+    return { threshold: 0.3, atk: 1.22, spd: 1.15, def: 0.92, tier: 'rare' };
+  }
+  return { threshold: 0.25, atk: 1.15, spd: 1.1, def: 0.95, tier: 'common' };
+}
+export function monBattleStats(m) {
+  const st = monStats(m);
+  if (!m.fury) return st;
+  const f = furyProfile(SPECIES[m.id]);
+  return {
+    atk: Math.round(st.atk * f.atk),
+    def: Math.max(1, Math.floor(st.def * f.def)),
+    spd: Math.round(st.spd * f.spd),
+  };
+}
 export function monName(m) {
-  return (m.shiny ? '✦' : '') + SPECIES[m.id].name;
+  return (m.shiny ? '*' : '') + SPECIES[m.id].name;
 }
