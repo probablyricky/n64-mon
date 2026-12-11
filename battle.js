@@ -207,6 +207,20 @@ function makeFuryAura() {
 }
 
 
+
+function disposeBattleAttachments(mesh) {
+  for (const key of ['shinySparkles', 'furyAura']) {
+    const g = mesh.userData[key];
+    if (!g) continue;
+    g.traverse(obj => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+    });
+    mesh.remove(g);
+    delete mesh.userData[key];
+  }
+}
+
 function attachShinySparkles(mesh) {
   if (mesh.userData.shinySparkles) return;
   const g = new THREE.Group();
@@ -362,11 +376,16 @@ export class Battle {
     this.timers.forEach(clearTimeout);
     for (const p of this.particles) disposeObjectMesh(p.mesh);
     this.particles = [];
+    this.clearSlot(this.pObj);
+    this.clearSlot(this.eObj);
     ui.battle.style.display = 'none';
   }
 
   // ---------- models ----------
-  clearSlot(obj) { while (obj.children.length) obj.remove(obj.children[0]); }
+  clearSlot(obj) {
+    for (const child of obj.children) disposeBattleAttachments(child);
+    while (obj.children.length) obj.remove(obj.children[0]);
+  }
   sendOutPlayer(m) {
     this.clearSlot(this.pObj);
     const sp = SPECIES[m.id];
