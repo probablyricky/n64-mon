@@ -959,6 +959,7 @@ window.__DBG = {
   setFlags(f) { Object.assign(gs.flags, f); },
   setBadges(n) { gs.badges = n; updateHud(); },
   wildBattle, startBattle, api, heal: healParty, save,
+  forceNewGame() { gs = freshGame(); ui.title.style.display = 'none'; ui.dlg.style.display = 'none'; ui.dlgChoice.style.display = 'none'; state = 'explore'; ui.hud.style.display = 'block'; updateHud(); },
   engage(id) { const t = W.trainers.find(t => t.trainer.id === id); if (t) engageTrainer(t); },
   spawnMon(id, x, z, shiny = false) { const m = buildMon(SPECIES[id], shiny); m.position.set(x, 0, z); scene.add(m); return m; },
   SPECIES, W,
