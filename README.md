@@ -65,3 +65,7 @@ node test-audio.mjs
 ```
 
 CI runs the data validation test plus syntax checks on every JavaScript module.
+
+## Support
+
+This is a free project. If it made your day a little better, you can leave an optional tip on [Ko-fi](https://ko-fi.com/probablyricky).
