@@ -1,5 +1,7 @@
 # MON64
 
+*Made by Ricky and Devin*
+
 A low-poly, N64-style creature-collecting RPG that runs entirely in the browser. Explore a dense little island, catch and evolve a team from 150 procedural species, beat three Gym Leaders, survive the Elite Four, and uncover the post-game legendaries.
 
 ![MON64 title screen](docs/screenshots/title.png)
